@@ -248,7 +248,7 @@ export function Profile({ ctx, onPw, forced }: { ctx: Ctx; onPw: () => void; for
       <div className="profile-hero"><Avatar name={name} size="lg" tone="gold" /><div><h2>{name}</h2><span className="mono">{ctx.me.username}</span></div><span className="badge badge-gold"><Icon n="shield" s={12} />{t(ctx.me.role_label ?? "")}</span></div>
       <div className="g2">
         <Panel title="Zwei-Faktor-Anmeldung" icon="fingerprint">
-          {en ? <>
+          {ctx.me.shared ? <div className="alert alert-info"><Icon n="info" s={16} /><span>{t("Gemeinsames Leitstellen-Konto: Zugangsdaten sind fest, 2FA ist hier nicht möglich.")}</span></div> : en ? <>
             <div className="health-main ok"><Icon n="checkCircle" s={22} /><div><b>{t("Aktiv")}</b><small>{t("Bei jeder Anmeldung wird ein 6-stelliger Code aus der Authenticator-App verlangt.")}</small></div></div>
             <F label="Code zum Deaktivieren"><input className="input mono otp" inputMode="numeric" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} /></F>
             <div className="btn-row"><button className="btn btn-ghost btn-ghost-danger" disabled={code.length !== 6} onClick={() => act(ctx, () => api("POST", "/api/auth/2fa/disable", { code }), "2FA deaktiviert.").then((x) => { if (x) { setEn(false); setCode(""); } })}>{t("Deaktivieren")}</button></div>
@@ -269,7 +269,7 @@ export function Profile({ ctx, onPw, forced }: { ctx: Ctx; onPw: () => void; for
         </Panel>
         <Panel title="Konto" icon="key">
           <dl className="dl"><dt>{t("Rolle")}</dt><dd>{t(ctx.me.role_label ?? "")}</dd><dt>{t("Rechte")}</dt><dd>{ctx.perms.size}</dd></dl>
-          <div className="btn-row"><button className="btn btn-secondary" onClick={onPw}><Icon n="key" s={16} />{t("Passwort ändern")}</button></div>
+          {!ctx.me.shared && <div className="btn-row"><button className="btn btn-secondary" onClick={onPw}><Icon n="key" s={16} />{t("Passwort ändern")}</button></div>}
           <div className="field"><span>{t("Sprache")}</span>
             <div className="lang-cards">{LANGS.map((l) => <button key={l.code} className={`lang-card ${getLang() === l.code ? "on" : ""}`} onClick={() => setLang(l.code)}><b>{l.short}</b><span>{l.label}</span>{getLang() === l.code && <Icon n="check" s={14} />}</button>)}</div>
           </div>

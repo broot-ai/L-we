@@ -31,6 +31,9 @@ crons = ["* * * * *"]
 # Hier steht nur der Hash (PBKDF2), nicht das Passwort. Beim ersten Login muss das Passwort geändert werden.
 BOOTSTRAP_ADMIN_USER = "leitstelle"
 BOOTSTRAP_ADMIN_HASH = "pbkdf2$60000$uArC76tL3J7q5uAA3/Y3ZA==$9SSPlGfbR9d1Bv/P1QiUmkGgmFmeXEH0Ucl4FzFs66A="
+# Gemeinsames Leitstellen-Konto: Login hier, Passwort NUR als Cloudflare-Secret SHARED_ADMIN_PASSWORD
+# (Worker → Settings → Variables and Secrets). Das Repository ist öffentlich – kein Passwort und kein Hash hier.
+SHARED_ADMIN_USER = "Leitstelle1"
 VAPID_SUBJECT = "mailto:info@loewe-service.de"
 
 [observability]

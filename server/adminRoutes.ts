@@ -146,7 +146,7 @@ export async function adminRoutes(db: DB, clock: Clock, user: S.User, req: Reque
   if (p === "/api/admin/admins" && m === "GET") { need("admins.view"); return json({ admins: L.listAdmins(db) }); }
   if (p === "/api/admin/admins" && m === "POST") { need("admins.manage"); return json(await L.createAdmin(db, clock, user, await body(), ctx), 201); }
   if ((mm = p.match(/^\/api\/admin\/admins\/(\d+)$/)) && m === "POST") { need("admins.manage"); return json(L.updateAdmin(db, clock, user, +mm[1], await body(), ctx)); }
-  if ((mm = p.match(/^\/api\/admin\/admins\/(\d+)\/password$/)) && m === "POST") { need("admins.manage"); const b = await body(); return json(await L.resetEmployeePassword(db, clock, user, +mm[1], b.password, ctx)); }
+  if ((mm = p.match(/^\/api\/admin\/admins\/(\d+)\/password$/)) && m === "POST") { need("admins.manage"); L.assertNotShared(db, +mm[1], "Das Passwort des gemeinsamen Leitstellen-Kontos ist fest und kann nicht geändert werden."); const b = await body(); return json(await L.resetEmployeePassword(db, clock, user, +mm[1], b.password, ctx)); }
 
   // ── Admin-Journal (unveränderlich: kein Update/Delete-Endpunkt; Datenbank-Trigger verhindern Änderungen) ──
   if (p === "/api/admin/audit" && m === "GET") {

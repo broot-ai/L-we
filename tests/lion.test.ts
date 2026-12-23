@@ -384,3 +384,41 @@ describe("Robustheit der API", () => {
     expect(r.status).toBe(400);
   });
 });
+
+describe("Gemeinsames Leitstellen-Konto", () => {
+  test("gemeinsamer Login: jeder kann sich anmelden, Konto bleibt fixiert", async () => {
+    const { db, clock, client } = await setup();
+    const { ensureSharedAdminPassword } = await import("../server/lib/lion");
+    const SECRET = "Gemeinsam-Test-7"; // im Betrieb: Cloudflare-Secret SHARED_ADMIN_PASSWORD
+    await ensureSharedAdminPassword(db as any, "Leitstelle1", SECRET, clock.now());
+    const h1 = (db.query("SELECT password_hash h FROM users WHERE username = 'Leitstelle1'").get() as any).h;
+    await ensureSharedAdminPassword(db as any, "Leitstelle1", SECRET, clock.now());
+    expect((db.query("SELECT password_hash h FROM users WHERE username = 'Leitstelle1'").get() as any).h).toBe(h1); // unchanged secret: no re-hash
+
+    // two devices, any spelling of the login, no forced password change, no 2FA step
+    const a = client("leitstelle1"); const r1 = await a.login(SECRET);
+    expect(r1.status).toBe(200);
+    const b = client("LEITSTELLE1"); expect((await b.login(SECRET)).status).toBe(200);
+    expect((await b.login(SECRET.toLowerCase())).status).toBe(401); // password is case-sensitive
+    const me = (await a.call("GET", "/api/me")).data;
+    expect(me.user.must_change_pw).toBeFalsy();
+    expect(me.shared).toBe(true);
+    expect((await a.call("GET", "/api/admin/dashboard")).status).toBe(200);
+
+    // nobody can lock the others out
+    expect((await a.call("POST", "/api/auth/password", { current: SECRET, next: "Anderes-Passwort-1" })).status).toBe(403);
+    expect((await a.call("POST", "/api/auth/2fa/setup")).status).toBe(403);
+    const id = (db.query("SELECT id FROM users WHERE username = 'Leitstelle1'").get() as any).id;
+    const admin = client("admin"); await admin.login();
+    expect((await admin.call("POST", `/api/admin/admins/${id}/password`, { password: "Anderes-Passwort-1" })).status).toBe(403);
+    expect((await admin.call("POST", `/api/admin/admins/${id}`, { status: "suspended" })).status).toBe(403);
+    expect((await admin.call("POST", `/api/admin/admins/${id}`, { admin_role: "auditor" })).status).toBe(403);
+    expect((await admin.call("POST", `/api/admin/employees/${id}/password`, { password: "Anderes-Passwort-1" })).status).toBe(403);
+
+    // even if changed directly in the database, the next start restores it
+    db.query("UPDATE users SET status = 'suspended', active = 0, password_hash = 'x', must_change_pw = 1 WHERE id = ?").run(id);
+    await ensureSharedAdminPassword(db as any, "Leitstelle1", SECRET, clock.now());
+    expect((await client("Leitstelle1").login(SECRET)).status).toBe(200);
+    expect((db.query("SELECT COUNT(*) n FROM users WHERE username = 'Leitstelle1' COLLATE NOCASE").get() as any).n).toBe(1);
+  });
+});

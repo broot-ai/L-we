@@ -8,7 +8,7 @@ import { siteLabel, siteOrder } from "./sites";
 import { audit, fullName, type ReqCtx } from "./audit";
 import { notifyAdmins, notifyUser } from "./inbox";
 import { toAdmins, toUser } from "./realtime";
-import { hashPassword } from "./password";
+import { hashPassword, verifyPassword } from "./password";
 import { checkPasswordStrength, employeeNo, endSessions, normPhone } from "./auth";
 import { PERMISSIONS, ROLES, permsOf, isSuper, type Permission } from "./perms";
 import type { User } from "./services";
@@ -307,6 +307,7 @@ export function setEmployeeStatus(db: DB, clock: Clock, admin: User, id: number,
 }
 
 export async function resetEmployeePassword(db: DB, clock: Clock, admin: User, id: number, password: string, ctx: ReqCtx) {
+  assertNotShared(db, id, "Das Passwort des gemeinsamen Leitstellen-Kontos ist fest und kann nicht geändert werden.");
   const u = db.query("SELECT id, role, admin_role FROM users WHERE id = ?").get(id) as any;
   if (!u) throw notFound();
   if (u.role === "admin" && u.admin_role === "super_admin" && !isSuper(admin as any)) throw forbidden("Nur ein Super Admin kann das Passwort eines Super Admins zurücksetzen.");
@@ -672,6 +673,35 @@ export async function createAdmin(db: DB, clock: Clock, actor: User, input: any,
   return { id };
 }
 
+/**
+ * Gemeinsames Leitstellen-Konto (Wunsch des Betreibers): jeder mit diesen Zugangsdaten kann sich anmelden.
+ * Bei jedem Start sichergestellt: aktiv, Super Admin, kein Pflicht-Passwortwechsel, keine 2FA,
+ * Passwort = Hash aus der Konfiguration. Änderungen daran lehnt der Server ab (source = 'shared').
+ */
+export function ensureSharedAdmin(db: DB, username: string, hash: string, now: number) {
+  const row = db.query("SELECT id FROM users WHERE username = ? COLLATE NOCASE").get(username) as any;
+  if (!row) {
+    db.query(`INSERT INTO users (username, display_name, password_hash, role, active, must_change_pw, created_at, uid, first_name, last_name, status, admin_role, source, updated_at)
+              VALUES (?, 'Leitstelle', ?, 'admin', 1, 0, ?, ?, 'Leitstelle', 'Gemeinsam', 'active', 'super_admin', 'shared', ?)`)
+      .run(username, hash, now, crypto.randomUUID(), now);
+  } else {
+    db.query(`UPDATE users SET password_hash = ?, role = 'admin', admin_role = 'super_admin', active = 1, status = 'active', must_change_pw = 0,
+              totp_enabled = 0, totp_secret = NULL, source = 'shared', updated_at = ? WHERE id = ?`).run(hash, now, row.id);
+  }
+}
+
+/** Same, from the plain password (Cloudflare secret): hashed once, re-hashed only if the secret changes. */
+export async function ensureSharedAdminPassword(db: DB, username: string, password: string, now: number) {
+  const row = db.query("SELECT password_hash FROM users WHERE username = ? COLLATE NOCASE").get(username) as any;
+  const hash = row?.password_hash && await verifyPassword(password, row.password_hash) ? row.password_hash : await hashPassword(password);
+  ensureSharedAdmin(db, username, hash, now);
+}
+
+/** The shared default admin (source = 'shared') must keep working for everyone who knows its login. */
+export function assertNotShared(db: DB, id: number, message: string) {
+  if ((db.query("SELECT source FROM users WHERE id = ?").get(id) as any)?.source === "shared") throw forbidden(message);
+}
+
 export function updateAdmin(db: DB, clock: Clock, actor: User, id: number, input: any, ctx: ReqCtx) {
   const now = clock.now();
   const a = db.query(`SELECT ${ADMIN_COLS} FROM users WHERE id = ? AND role = 'admin'`).get(id) as any;
@@ -679,6 +709,7 @@ export function updateAdmin(db: DB, clock: Clock, actor: User, id: number, input
   const actorSuper = isSuper(actor as any);
   if (a.admin_role === "super_admin" && !actorSuper) throw forbidden("Super Admins können nur von Super Admins geändert werden.");
   const changingRights = input.admin_role !== undefined || input.permissions !== undefined;
+  if (changingRights || (input.status && input.status !== "active")) assertNotShared(db, id, "Das gemeinsame Leitstellen-Konto kann nicht gesperrt oder herabgestuft werden.");
   if (id === actor.id && (changingRights || input.status)) throw forbidden("Eigene Rolle, Rechte oder Status können nicht selbst geändert werden.");
   const superCount = (db.query("SELECT COUNT(*) n FROM users WHERE role = 'admin' AND admin_role = 'super_admin' AND status = 'active'").get() as any).n;
   const prev: any = {}, next: any = {};

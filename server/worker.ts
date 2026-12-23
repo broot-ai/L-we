@@ -8,7 +8,7 @@ import { systemClock } from "./lib/time";
 import { createApp } from "./app";
 import { loadOrCreateVapid, notificationTick, type VapidKeys } from "./lib/push";
 import { retentionCleanup } from "./lib/services";
-import { ensureViolations } from "./lib/lion";
+import { ensureSharedAdminPassword, ensureViolations } from "./lib/lion";
 import { setTransport } from "./lib/realtime";
 import { sessionUser, readCookie } from "./lib/auth";
 
@@ -17,6 +17,8 @@ interface Env {
   LION: DurableObjectNamespace<LionDB>;
   BOOTSTRAP_ADMIN_USER?: string;
   BOOTSTRAP_ADMIN_HASH?: string;
+  SHARED_ADMIN_USER?: string;
+  SHARED_ADMIN_PASSWORD?: string; // Cloudflare-Secret, nie im Repository
   VAPID_SUBJECT?: string;
   DEMO_MODE?: string;
 }
@@ -44,6 +46,7 @@ export class LionDB extends DurableObject<Env> {
       migrateWith(this.db, MIGRATIONS, now);
       seedSites(this.db, now);
       bootstrapAdmin(this.db, env, now);
+      if (env.SHARED_ADMIN_USER && env.SHARED_ADMIN_PASSWORD) await ensureSharedAdminPassword(this.db as any, env.SHARED_ADMIN_USER, env.SHARED_ADMIN_PASSWORD, now);
       this.vapid = await loadOrCreateVapid(env as any, this.db);
       this.app = createApp(this.db, systemClock, { secureCookies: true, demo: env.DEMO_MODE === "1", vapid: this.vapid });
       // Echtzeit: Ereignisse an offene WebSockets mit passendem Tag (admin / user:<id>)

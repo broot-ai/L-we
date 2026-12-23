@@ -5,7 +5,7 @@ import { systemClock, OffsetClock } from "./lib/time";
 import { createApp } from "./app";
 import { loadOrCreateVapid, notificationTick } from "./lib/push";
 import { retentionCleanup } from "./lib/services";
-import { ensureViolations } from "./lib/lion";
+import { ensureSharedAdminPassword, ensureViolations } from "./lib/lion";
 import { setTransport } from "./lib/realtime";
 import { sessionUser, readCookie } from "./lib/auth";
 import { kvSet } from "./lib/dbcore";
@@ -19,6 +19,7 @@ const isProd = env.NODE_ENV === "production";
 const testTime = env.TEST_TIME_CONTROL === "1" && !isProd;
 const clock = testTime ? new OffsetClock() : systemClock;
 seedSites(db, clock.now());
+if (process.env.SHARED_ADMIN_USER && process.env.SHARED_ADMIN_PASSWORD) await ensureSharedAdminPassword(db as any, process.env.SHARED_ADMIN_USER, process.env.SHARED_ADMIN_PASSWORD, clock.now());
 
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",

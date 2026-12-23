@@ -795,3 +795,8 @@ Ihre Sitzung ist abgelaufen. Bitte melden Sie sich erneut an. ‖ Сессия �
 Seite nicht gefunden ‖ Страница не найдена ‖ Page not found
 Für diesen Bereich fehlt Ihnen die Berechtigung. Wenden Sie sich an einen Super Admin. ‖ У вас нет прав на этот раздел. Обратитесь к супер-админу. ‖ You don't have permission for this section. Contact a super admin.
 Diese Adresse gibt es nicht (mehr). Prüfen Sie den Link. ‖ Такого адреса нет (или больше нет). Проверьте ссылку. ‖ This address doesn't exist (anymore). Check the link.
+Gemeinsames Leitstellen-Konto: Zugangsdaten sind fest, 2FA ist hier nicht möglich. ‖ Общий аккаунт диспетчерской: логин и пароль фиксированы, 2FA здесь недоступна. ‖ Shared control-room account: credentials are fixed, 2FA is not available here.
+Gemeinsames Leitstellen-Konto: Das Passwort ist fest und kann nicht geändert werden. ‖ Общий аккаунт диспетчерской: пароль фиксирован и не может быть изменён. ‖ Shared control-room account: the password is fixed and cannot be changed.
+Das Passwort des gemeinsamen Leitstellen-Kontos ist fest und kann nicht geändert werden. ‖ Пароль общего аккаунта диспетчерской фиксирован и не может быть изменён. ‖ The shared control-room account's password is fixed and cannot be changed.
+Das gemeinsame Leitstellen-Konto kann nicht gesperrt oder herabgestuft werden. ‖ Общий аккаунт диспетчерской нельзя заблокировать или понизить. ‖ The shared control-room account cannot be blocked or downgraded.
+Gemeinsames Leitstellen-Konto: 2FA ist hier nicht möglich, sonst könnten sich die anderen nicht mehr anmelden. ‖ Общий аккаунт диспетчерской: 2FA недоступна, иначе остальные не смогут войти. ‖ Shared control-room account: 2FA is not possible, otherwise the others could no longer sign in.

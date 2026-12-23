@@ -54,6 +54,8 @@ export function createApp(db: DB, clock: Clock, cfg: AppConfig) {
     return v;
   }
   const num = (v: string | null | undefined) => (v && /^\d+$/.test(v) ? parseInt(v, 10) : undefined);
+  // shared default admin (source = 'shared'): login known to the whole team – password/2FA stay fixed
+  const isShared = (id: number) => (db.query("SELECT source FROM users WHERE id = ?").get(id) as any)?.source === "shared";
 
   async function api(req: Request, url: URL, ip: string): Promise<Response> {
     const p = url.pathname; const m = req.method;
@@ -93,9 +95,11 @@ export function createApp(db: DB, clock: Clock, cfg: AppConfig) {
 
     if (p === "/api/me" && m === "GET") {
       const st = getSettings(db);
-      return json({ user, server_time: clock.now(), totp_setup_required: isSuper(user as any) && st.require_2fa_super_admin === "1" && !user.totp_enabled });
+      const shared = isShared(user.id);
+      return json({ user: { ...user, shared }, server_time: clock.now(), totp_setup_required: isSuper(user as any) && st.require_2fa_super_admin === "1" && !user.totp_enabled && !shared, shared });
     }
     if (p === "/api/auth/password" && m === "POST") {
+      if (isShared(user.id)) throw forbidden("Gemeinsames Leitstellen-Konto: Das Passwort ist fest und kann nicht geändert werden.");
       const b = await body(req); await A.changePassword(db, clock, user, b.current, b.next, ctx);
       return json({ ok: true });
     }
@@ -103,6 +107,7 @@ export function createApp(db: DB, clock: Clock, cfg: AppConfig) {
     if (p === "/api/auth/2fa/setup" && m === "POST") {
       if (user.role !== "admin") throw forbidden();
       if (user.totp_enabled) throw bad("already_enabled", "2FA ist bereits aktiv.");
+      if (isShared(user.id)) throw forbidden("Gemeinsames Leitstellen-Konto: 2FA ist hier nicht möglich, sonst könnten sich die anderen nicht mehr anmelden.");
       const secret = newTotpSecret();
       db.query("UPDATE users SET totp_secret = ? WHERE id = ?").run(secret, user.id);
       return json({ secret, otpauth: otpauthUri(secret, user.username) });
@@ -128,7 +133,7 @@ export function createApp(db: DB, clock: Clock, cfg: AppConfig) {
       return json({ ok: true });
     }
     if (user.must_change_pw) throw new ApiError(403, "must_change_password", "Bitte zuerst das Passwort ändern.");
-    if (isSuper(user as any) && !user.totp_enabled && getSettings(db).require_2fa_super_admin === "1")
+    if (isSuper(user as any) && !user.totp_enabled && getSettings(db).require_2fa_super_admin === "1" && !isShared(user.id))
       throw new ApiError(403, "totp_setup_required", "Bitte zuerst die Zwei-Faktor-Anmeldung einrichten.");
 
     // Sprache des Kontos merken (Push-Texte vom Server in dieser Sprache)
