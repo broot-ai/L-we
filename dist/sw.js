@@ -3,9 +3,9 @@
  * - Offline-Seite, wenn der Server nicht erreichbar ist
  * - Push ohne Inhalt: Text wird mit Sitzung von /api/push/pending geholt
  */
-const VERSION = "mxzvxori";
+const VERSION = "mxzxmppg";
 const CACHE = "prosafe-shell-" + VERSION;
-const SHELL = ["/offline.html", "/manifest.webmanifest", "/icons/icon-192.png", "/assets/main-b64zxmw5.js", "/assets/main-v7pkp1b3.css"];
+const SHELL = ["/offline.html", "/manifest.webmanifest", "/icons/icon-192.png", "/assets/main-b64zxmw5.js", "/assets/main-tfvvnz5b.css"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

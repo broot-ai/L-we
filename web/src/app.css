@@ -912,3 +912,22 @@ button.card.row { padding: 14px 16px; }
 /* guard menu: segmented controls wrap below the label on narrow phones */
 .sheet-group { flex-wrap: wrap; row-gap: 8px; }
 @media (max-width: 480px) { .sheet-group .seg-fill { flex: 1 1 100%; max-width: none; } .sheet-group .seg-fill button { flex: 1; } }
+
+/* auth screens: centred headings everywhere */
+.auth-head { align-items: center; text-align: center; }
+.auth-head p { max-width: 34ch; }
+/* phones/tablets: big stacked logo above the form */
+@media (max-width: 1024px) {
+  .auth-mobile-brand { margin: 8px 0 6px; }
+  .auth-mobile-brand .brand { flex-direction: column; gap: 16px; text-align: center; }
+  .auth-mobile-brand .brand img { width: 96px; }
+  .auth-mobile-brand .brand div { align-items: center; }
+  .auth-mobile-brand .brand b { font-size: 2.1rem; letter-spacing: .26em; margin-right: -.26em; }
+  .auth-mobile-brand .brand span { font-size: .8rem; letter-spacing: .55em; margin-right: -.55em; margin-top: 8px; }
+  .auth-card { gap: 26px; }
+}
+.auth-head .auth-kicker { align-self: center; }
+.auth-foot { text-align: center; }
+.auth-foot svg { flex-shrink: 0; }
+.auth-foot { display: block; line-height: 1.5; }
+.auth-foot svg { display: inline-block; vertical-align: -2px; margin-right: 6px; }
