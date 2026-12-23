@@ -39,12 +39,37 @@ export function usePoll(fn: () => void, ms: number, deps: unknown[] = []) {
   }, [ms, ...deps]);
 }
 
+// ── Overlays: one stack for all dialogs, sheets and menus ──
+// Escape closes only the topmost one; while a blocking overlay is open the page underneath does not scroll,
+// and its scroll position stays where it was. Registered once per mount (onClose kept in a ref).
+const overlayStack: { id: number; close: () => void; lock: boolean }[] = [];
+let overlaySeq = 0;
+function syncScrollLock() {
+  const d = document.documentElement;
+  const locked = overlayStack.some((o) => o.lock);
+  if (locked && !d.classList.contains("scroll-lock")) { d.style.setProperty("--sbw", `${Math.max(0, innerWidth - d.clientWidth)}px`); d.classList.add("scroll-lock"); }
+  if (!locked && d.classList.contains("scroll-lock")) d.classList.remove("scroll-lock");
+}
+if (typeof window !== "undefined") addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || !overlayStack.length) return;
+  e.preventDefault(); e.stopPropagation();
+  overlayStack[overlayStack.length - 1].close();
+}, true);
+export function useOverlay(onClose: () => void, opts: { active?: boolean; lock?: boolean } = {}) {
+  const { active = true, lock = true } = opts;
+  const ref = useRef(onClose); ref.current = onClose;
+  useEffect(() => {
+    if (!active) return;
+    const id = ++overlaySeq;
+    overlayStack.push({ id, close: () => ref.current(), lock });
+    syncScrollLock();
+    return () => { const i = overlayStack.findIndex((o) => o.id === id); if (i >= 0) overlayStack.splice(i, 1); syncScrollLock(); };
+  }, [active, lock]);
+}
+
 export function Dialog(props: { title: string; children: ReactNode; onClose: () => void; actions: ReactNode; tone?: "danger" | "default" }) {
   useLang();
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => { if (e.key === "Escape") props.onClose(); };
-    addEventListener("keydown", k); return () => removeEventListener("keydown", k);
-  }, [props.onClose]);
+  useOverlay(props.onClose);
   return createPortal(
     <div className="modal-ov" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) props.onClose(); }}>
       <div className={`modal modal-sheet ${props.tone === "danger" ? "modal-danger" : ""}`} role="dialog" aria-modal="true" aria-labelledby="dlg-title">

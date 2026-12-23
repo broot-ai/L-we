@@ -4,12 +4,12 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { getLang, setLang, LANGS, t, useLang } from "../i18n";
 import { Icon } from "../icons";
-import { Ctx, onRealtime, startRealtime, useData, useLiveTick, useRealtimeState, Loading, Avatar } from "./common";
+import { Ctx, onRealtime, startRealtime, stopRealtime, useData, useLiveTick, useRealtimeState, Loading, Avatar } from "./common";
 import { Dashboard, Live } from "./live";
 import { Employees, EmployeeDetail, Admins } from "./people";
 import { Objects, ObjectDetail, Shifts, ShiftDetail, Violations, ViolationDetail, Incidents } from "./ops";
 import { Analytics, Audit, Sessions, Settings, Notifications, Profile } from "./system";
-import { beep } from "../ui";
+import { beep, useOverlay } from "../ui";
 import { usePref } from "../prefs";
 
 type NavItem = [path: string, label: string, icon: string, perm: string];
@@ -41,16 +41,17 @@ export function LeitstelleShell({ user, path, nav, onLogout, onChangePw, totpReq
   const [collapsed, setCollapsed] = usePref("ls_side", "0");
   const rt = useRealtimeState();
   const pushToast = (s: string, tone = "ok") => { const id = Date.now() + Math.random(); setToasts((x) => [...x.slice(-3), { id, s, tone }]); setTimeout(() => setToasts((x) => x.filter((y) => y.id !== id)), tone === "err" ? 7000 : 4500); };
-  useEffect(() => { if (!totpRequired) startRealtime(); }, [totpRequired]);
+  useEffect(() => { if (totpRequired) return; startRealtime(); return () => stopRealtime(); }, [totpRequired]);
   // Kritische Ereignisse: Signalton + Hinweis
   useEffect(() => onRealtime((ev) => { if (ev.type === "notice" && ev.priority === "critical") { beep(); pushToast(ev.title ?? t("Kritisch"), "crit"); } }), []);
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
-      if (e.key === "Escape") { setBell(false); setMenu(false); setCmd(false); }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setCmd((x) => !x); }
     };
     addEventListener("keydown", k); return () => removeEventListener("keydown", k);
   }, []);
+  useOverlay(() => setBell(false), { active: bell, lock: false });
+  useOverlay(() => setMenu(false), { active: menu });
   const inboxTick = useLiveTick((e) => e.type === "notice");
   const unread = useData<any>(totpRequired ? null : "/api/inbox?unread=1&limit=1", [inboxTick]);
   const crit = useData<any>(totpRequired || !meta.data?.permissions.includes("dashboard.view") ? null : "/api/admin/dashboard", [inboxTick]);
@@ -87,7 +88,11 @@ export function LeitstelleShell({ user, path, nav, onLogout, onChangePw, totpReq
   else if (r === "/ls/settings" && perms.has("settings.view")) page = <Settings ctx={ctx} />;
   else if (r === "/ls/notifications") page = <Notifications ctx={ctx} />;
   else if (r === "/ls/profile") page = <Profile ctx={ctx} onPw={onChangePw} />;
-  else page = <div className="pg"><div className="empty empty-page"><div className="empty-ic empty-ic-danger"><Icon n="lock" s={26} /></div><div className="empty-t">{t("Keine Berechtigung")}</div><div className="empty-s">{t("Keine Berechtigung für diesen Bereich oder Seite nicht gefunden.")}</div><button className="btn btn-secondary" onClick={() => nav(first)}><Icon n="arrowRight" s={16} />{t("Zur Startseite")}</button></div></div>;
+  else {
+    // known section without the right: no-permission page; anything else (typo, old bookmark): not-found page
+    const known = /^\/ls\/(dashboard|live|violations(\/\d+)?|objects(\/\d+)?|employees(\/\d+)?|shifts(\/\d+)?|incidents|analytics|admins|audit|sessions|settings)$/.test(r);
+    page = <div className="pg"><div className="empty empty-page"><div className={`empty-ic ${known ? "empty-ic-danger" : ""}`}><Icon n={known ? "lock" : "search"} s={26} /></div><div className="empty-t">{t(known ? "Keine Berechtigung" : "Seite nicht gefunden")}</div><div className="empty-s">{t(known ? "Für diesen Bereich fehlt Ihnen die Berechtigung. Wenden Sie sich an einen Super Admin." : "Diese Adresse gibt es nicht (mehr). Prüfen Sie den Link.")}</div><button className="btn btn-secondary" onClick={() => nav(first)}><Icon n="arrowRight" s={16} />{t("Zur Startseite")}</button></div></div>;
+  }
   const n = unread.data?.unread ?? 0;
   const cur = ALL_ITEMS.find(([p]) => r.startsWith(p));
   const critN = (crit.data?.cards.critical ?? 0), overN = (crit.data?.cards.overdue ?? 0);
@@ -148,6 +153,7 @@ export function LeitstelleShell({ user, path, nav, onLogout, onChangePw, totpReq
 function LangMenu() {
   useLang();
   const [open, setOpen] = useState(false);
+  useOverlay(() => setOpen(false), { active: open, lock: false });
   const cur = LANGS.find((l) => l.code === getLang())!;
   return (
     <div className="pop-wrap">
@@ -162,6 +168,7 @@ function LangMenu() {
 function ProfileMenu({ ctx, name, onLogout }: { ctx: Ctx; name: string; onLogout: () => void }) {
   useLang();
   const [open, setOpen] = useState(false);
+  useOverlay(() => setOpen(false), { active: open, lock: false });
   const me = ctx.me;
   return (
     <div className="pop-wrap">
@@ -179,6 +186,7 @@ function ProfileMenu({ ctx, name, onLogout }: { ctx: Ctx; name: string; onLogout
 /** Befehlspalette (⌘K / Strg+K): Seiten springen + Suche nach Mitarbeitern, Objekten, Verstößen. */
 function CommandPalette({ nav, perms, onClose }: { nav: (p: string) => void; perms: Set<string>; onClose: () => void }) {
   useLang();
+  useOverlay(onClose);
   const [q, setQ] = useState(""); const [res, setRes] = useState<any[]>([]); const [sel, setSel] = useState(0);
   const seq = useRef(0);
   useEffect(() => {

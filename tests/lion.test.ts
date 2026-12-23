@@ -369,3 +369,18 @@ describe("Sprachen", () => {
     expect((await anna.call("GET", "/api/config")).data.default_language).toBe("ru");
   });
 });
+
+describe("Robustheit der API", () => {
+  test("JSON ohne Objekt (null, Zahl, Liste, kaputt) → 400 statt Serverfehler", async () => {
+    const { client } = await setup();
+    const admin = client("admin"); await admin.login();
+    for (const raw of ["null", "42", "[]", "\"text\"", "{kaputt"]) {
+      const r = await admin.call("POST", "/api/admin/employees", undefined, raw, { "content-type": "application/json" });
+      expect(r.status).toBe(400);
+      expect(r.data.error).toBe("invalid_json");
+    }
+    const g = client("anna"); await g.login();
+    const r = await g.call("POST", "/api/shift/checkin", undefined, "null", { "content-type": "application/json" });
+    expect(r.status).toBe(400);
+  });
+});

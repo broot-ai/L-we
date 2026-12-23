@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Löwe Service GmbH – Wachdienst-App: Dienstanmeldung, Kontrollmeldungen, Vorkommnisse, Leitstelle",
+  "description": "L\u00f6we Service GmbH \u2013 Wachdienst-App: Dienstanmeldung, Kontrollmeldungen, Vorkommnisse, Leitstelle",
   "scripts": {
     "build": "bun run scripts/gen-migrations.ts && bun run scripts/build.ts",
     "build:demo": "bun run scripts/build-demo.ts",
@@ -16,7 +16,9 @@
     "test:e2e": "bun run build && node tests/e2e/lion-ui.mjs",
     "typecheck": "tsc --noEmit -p .",
     "deploy": "npx wrangler deploy",
-    "test:do": "USE_DO=1 bun test tests/api.test.ts"
+    "test:do": "USE_DO=1 bun test tests/api.test.ts",
+    "test:stability": "bun run build && node tests/e2e/stability.mjs",
+    "test:audit": "bun run build && node tests/e2e/audit.mjs"
   },
   "dependencies": {
     "react": "^19.2.0",

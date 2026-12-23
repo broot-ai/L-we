@@ -152,13 +152,15 @@ export function IncidentForm({ nav }: { nav: Nav }) {
 
 export function MyIncidents({ nav }: { nav: Nav }) {
   useLang();
-  const [list, setList] = useState<any[] | null>(null);
-  useEffect(() => { api("GET", "/api/incidents").then((r) => setList(r.incidents)).catch(() => setList([])); }, []);
+  const [list, setList] = useState<any[] | null>(null); const [err, setErr] = useState<string | null>(null);
+  const load = () => { setErr(null); api("GET", "/api/incidents").then((r) => setList(r.incidents)).catch((e) => setErr(e.message)); };
+  useEffect(load, []);
   return (
     <div className="screen">
       <TopBar title={t("Meine Meldungen")} onBack={() => nav("/")} />
       <main className="content">
-        {!list && <SkeletonList />}
+        {err && !list && <><ErrorText error={err} /><button className="btn btn-secondary btn-block" onClick={load}><Icon n="refresh" s={16} />{t("Erneut versuchen")}</button></>}
+        {!list && !err && <SkeletonList />}
         {list?.length === 0 && <Empty icon="clipboard" title={t("Keine Meldungen.")} text={t("Vorkommnisse, die Sie im Dienst melden, erscheinen hier.")} />}
         {list?.map((i) => (
           <button key={i.id} className="card card-flush row" onClick={() => nav(`/meldung/${i.id}`)}>

@@ -47,7 +47,11 @@ export function createApp(db: DB, clock: Clock, cfg: AppConfig) {
   const deleteFile = (name: string) => { db.query("DELETE FROM photos WHERE name = ?").run(name); };
 
   async function body(req: Request): Promise<any> {
-    try { return await req.json(); } catch { throw bad("invalid_json", "Ungültige Anfrage."); }
+    let v: unknown;
+    try { v = await req.json(); } catch { throw bad("invalid_json", "Ungültige Anfrage."); }
+    // every endpoint expects a JSON object; null / arrays / numbers would crash field access with a 500
+    if (v === null || typeof v !== "object" || Array.isArray(v)) throw bad("invalid_json", "Ungültige Anfrage.");
+    return v;
   }
   const num = (v: string | null | undefined) => (v && /^\d+$/.test(v) ? parseInt(v, 10) : undefined);
 

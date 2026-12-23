@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { api, ApiErr, serverNow } from "../api";
 import { t, tr, useLang, locale } from "../i18n";
 import { Icon } from "../icons";
+import { useOverlay } from "../ui";
 import { siteLabel } from "../../../server/lib/sites";
 
 export type Perms = Set<string>;
@@ -15,10 +16,23 @@ const listeners = new Set<Listener>();
 let wsState: "connecting" | "open" | "closed" = "closed";
 const stateSubs = new Set<() => void>();
 let started = false;
+let stopRt: (() => void) | null = null;
+/** Ends the live connection (logout / shell unmount) – no reconnect loop with a dead session. */
+export function stopRealtime() { stopRt?.(); stopRt = null; started = false; wsState = "closed"; stateSubs.forEach((f) => f()); }
 export function startRealtime() {
   if (started) return; started = true;
-  let delay = 1000; let ws: WebSocket | null = null; let ping: any;
+  let delay = 1000; let ws: WebSocket | null = null; let ping: any; let retry: any = null; let alive = true;
+  // back online / tab visible again → reconnect at once instead of waiting for the backoff
+  const now = () => { if (alive && wsState === "closed") { clearTimeout(retry); delay = 1000; connect(); } };
+  const vis = () => { if (document.visibilityState === "visible") now(); };
+  addEventListener("online", now); document.addEventListener("visibilitychange", vis);
+  stopRt = () => {
+    alive = false; clearTimeout(retry); clearInterval(ping);
+    removeEventListener("online", now); document.removeEventListener("visibilitychange", vis);
+    if (ws) { ws.onclose = null; ws.onerror = null; ws.onmessage = null; try { ws.close(); } catch { /* */ } }
+  };
   const connect = () => {
+    if (!alive) return;
     wsState = "connecting"; stateSubs.forEach((f) => f());
     try { ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/api/ws"); } catch { schedule(); return; }
     ws.onopen = () => { wsState = "open"; delay = 1000; stateSubs.forEach((f) => f()); ping = setInterval(() => { try { ws?.send("ping"); } catch { /* */ } }, 25_000); };
@@ -26,7 +40,7 @@ export function startRealtime() {
     ws.onclose = () => { clearInterval(ping); wsState = "closed"; stateSubs.forEach((f) => f()); schedule(); };
     ws.onerror = () => { try { ws?.close(); } catch { /* */ } };
   };
-  const schedule = () => { setTimeout(connect, delay); delay = Math.min(delay * 2, 30_000); };
+  const schedule = () => { if (!alive) return; clearTimeout(retry); retry = setTimeout(connect, delay); delay = Math.min(delay * 2, 30_000); };
   connect();
 }
 export function useRealtimeState() {
@@ -46,7 +60,7 @@ export function useLiveTick(filter?: (ev: any) => boolean) {
     const iv = setInterval(() => setN((x) => x + 1), 15_000);
     const vis = () => { if (document.visibilityState === "visible") setN((x) => x + 1); };
     document.addEventListener("visibilitychange", vis);
-    return () => { listeners.delete(l); clearInterval(iv); document.removeEventListener("visibilitychange", vis); };
+    return () => { listeners.delete(l); clearInterval(iv); clearTimeout(tmr); document.removeEventListener("visibilitychange", vis); };
   }, []);
   return n;
 }
@@ -70,9 +84,22 @@ export function useData<T = any>(path: string | null, deps: unknown[] = []) {
   return { data, err, loading, reload: load, setData };
 }
 
+// Double-click guard for every action: the button that triggered act() is disabled (with spinner) until the
+// server answers; a second act() from the same button while it is busy is ignored.
+let lastPressed: { el: HTMLButtonElement; at: number } | null = null;
+if (typeof document !== "undefined") document.addEventListener("click", (e) => {
+  const b = (e.target as Element | null)?.closest?.("button");
+  lastPressed = b ? { el: b as HTMLButtonElement, at: performance.now() } : null;
+}, true);
+const busyButtons = new WeakSet<HTMLButtonElement>();
 export async function act(ctx: Ctx, fn: () => Promise<unknown>, ok?: string) {
+  const btn = lastPressed && performance.now() - lastPressed.at < 400 ? lastPressed.el : null;
+  if (btn && busyButtons.has(btn)) return undefined;
+  const wasDisabled = btn?.disabled ?? false;
+  if (btn) { busyButtons.add(btn); btn.disabled = true; btn.classList.add("is-busy"); btn.setAttribute("aria-busy", "true"); }
   try { const r = await fn(); if (ok) ctx.toast(t(ok), "ok"); return r ?? true; }
   catch (e) { ctx.toast(e instanceof ApiErr ? e.message : (e as Error).message, "err"); return undefined; }
+  finally { if (btn) { busyButtons.delete(btn); btn.disabled = wasDisabled; btn.classList.remove("is-busy"); btn.removeAttribute("aria-busy"); } }
 }
 
 export const qs = (o: Record<string, unknown>) => {
@@ -203,7 +230,7 @@ export function Table<T>({ rows, cols, onRow, rowCls, empty, emptyIcon }: { rows
 
 export function Modal({ title, onClose, children, actions, wide, icon, tone }: { title: string; onClose: () => void; children: ReactNode; actions?: ReactNode; wide?: boolean; icon?: string; tone?: "danger" }) {
   useLang();
-  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); }; addEventListener("keydown", k); return () => removeEventListener("keydown", k); }, [onClose]);
+  useOverlay(onClose);
   return createPortal(
     <div className="modal-ov" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className={`modal ${wide ? "modal-wide" : ""} ${tone === "danger" ? "modal-danger" : ""}`} role="dialog" aria-modal="true" aria-label={t(title)}>

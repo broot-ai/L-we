@@ -60,17 +60,19 @@ export function MyStats({ nav }: { nav: Nav }) {
 
 export function MyInbox({ nav }: { nav: Nav }) {
   useLang();
-  const [d, setD] = useState<any>(null);
-  const load = () => api("GET", "/api/inbox?limit=100").then(setD).catch(() => {});
+  const [d, setD] = useState<any>(null); const [err, setErr] = useState<string | null>(null);
+  const load = () => api("GET", "/api/inbox?limit=100").then((r) => { setD(r); setErr(null); }).catch((e) => setErr(e.message));
+  const markRead = (body: unknown) => api("POST", "/api/inbox/read", body).then(load).catch((e) => setErr(e.message));
   usePoll(load, 30_000);
   return (
     <div className="screen">
-      <TopBar title={t("Benachrichtigungen")} onBack={() => nav("/")} right={d?.unread ? <button className="btn btn-ghost btn-sm" onClick={() => api("POST", "/api/inbox/read", { all: true }).then(load)}><Icon n="checkCircle" s={15} />{t("Alle gelesen")}</button> : undefined} />
+      <TopBar title={t("Benachrichtigungen")} onBack={() => nav("/")} right={d?.unread ? <button className="btn btn-ghost btn-sm" onClick={() => markRead({ all: true })}><Icon n="checkCircle" s={15} />{t("Alle gelesen")}</button> : undefined} />
       <main className="content">
-        {!d && <SkeletonList />}
+        {err && <ErrorText error={err} />}
+        {!d && !err && <SkeletonList />}
         {d && !d.rows.length && <Empty icon="inbox" title={t("Keine Benachrichtigungen.")} />}
         {d?.rows.map((n: any) => (
-          <article key={n.id} className={`notice notice-${n.priority} ${n.read_at ? "" : "unread"}`} onClick={() => !n.read_at && api("POST", "/api/inbox/read", { ids: [n.id] }).then(load)}>
+          <article key={n.id} className={`notice notice-${n.priority} ${n.read_at ? "" : "unread"}`} onClick={() => !n.read_at && markRead({ ids: [n.id] })}>
             <span className="notice-ic"><Icon n={n.priority === "critical" ? "siren" : n.priority === "warning" ? "violation" : "info"} s={18} /></span>
             <div><b>{tr(n.title)}</b>{n.body && <p>{tr(n.body)}</p>}<small>{fDateTime(n.created_at)}</small></div>
           </article>

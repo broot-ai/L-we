@@ -18,7 +18,7 @@ function Bars({ series, k, cls, label, icon }: { series: any[]; k: string; cls: 
   const fmt = (d: string) => new Intl.DateTimeFormat(locale(), { day: "2-digit", month: "2-digit", timeZone: "UTC" }).format(Date.parse(d + "T12:00:00Z"));
   return (
     <figure className={`chart ${cls}`}>
-      <figcaption><span><Icon n={icon} s={15} />{t(label)}</span><b>{total}</b></figcaption>
+      <figcaption><span><Icon n={icon} s={15} /><span className="cap-t">{t(label)}</span></span><b>{total}</b></figcaption>
       <svg viewBox="0 0 100 40" preserveAspectRatio="none" role="img" aria-label={t(label)}>
         {[0.25, 0.5, 0.75, 1].map((g) => <line key={g} x1="0" x2="100" y1={40 - g * 37} y2={40 - g * 37} className="grid" />)}
         {series.map((s, i) => { const h = Math.max(s[k] ? 1.2 : 0, (s[k] / max) * 37); return <rect key={i} x={i * w + w * 0.18} width={w * 0.64} y={40 - h} height={h} rx="0.6" className="bar"><title>{`${fmt(s.day)}: ${s[k]}`}</title></rect>; })}
@@ -222,7 +222,7 @@ export function Notifications({ ctx, compact, onPick }: { ctx: Ctx; compact?: bo
       ))}
     </ul>
   );
-  const markAll = <button className="btn btn-ghost btn-sm" onClick={() => api("POST", "/api/inbox/read", { all: true }).then(reload)}><Icon n="checkCircle" s={14} />{t("Alle als gelesen markieren")}</button>;
+  const markAll = <button className="btn btn-ghost btn-sm" onClick={() => act(ctx, () => api("POST", "/api/inbox/read", { all: true })).then(reload)}><Icon n="checkCircle" s={14} />{t("Alle als gelesen markieren")}</button>;
   if (compact) return <div className="pop pop-inbox"><div className="pop-h"><b>{t("Benachrichtigungen")}</b>{markAll}</div><div className="pop-b">{list}</div><button className="pop-f" onClick={() => { onPick?.(); ctx.nav("/ls/notifications"); }}>{t("Alle anzeigen")}<Icon n="arrowRight" s={14} /></button></div>;
   return (
     <Page title="Benachrichtigungen" icon="bell" actions={markAll}>

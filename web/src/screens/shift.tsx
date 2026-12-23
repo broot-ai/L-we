@@ -2,7 +2,7 @@ import { createPortal } from "react-dom";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, OfflineErr, newRequestId, serverNow, isTimeSynced } from "../api";
 import { fTime, mmss, hhmmss, fLate, shiftTypeLabel, fDayLong } from "../format";
-import { Dialog, ErrorText, useServerNow, usePoll, useOnline, beep, LangSwitch, SkeletonList, Empty } from "../ui";
+import { Dialog, ErrorText, useOverlay, useServerNow, usePoll, useOnline, beep, LangSwitch, SkeletonList, Empty } from "../ui";
 import { getPushState, enablePush, localNotify, type PushState } from "../push";
 import { usePref, rememberSite, applyTheme, useInstall, isIOS, isStandalone } from "../prefs";
 import { siteLabel, groupSites, gridCols, isGeneralSite } from "../../../server/lib/sites";
@@ -56,6 +56,7 @@ function GuardMenu({ nav, onLogout, hasShift }: { nav: Nav; onLogout: () => void
   const [open, setOpen] = useState(false);
   const [confirmOut, setConfirmOut] = useState(false);
   const [theme, setTheme] = usePref("theme", "dark");
+  useOverlay(() => setOpen(false), { active: open });
   const themes: [string, string, string][] = [["auto", "Auto", "gauge"], ["light", "Hell", "sun"], ["dark", "Dunkel", "moon"]];
   const items: [string, string, string][] = [
     ["/statistik", "Meine Statistik", "analytics"], ["/posteingang", "Benachrichtigungen", "inbox"], ["/schichten", "Meine Schichten", "shifts"],
@@ -311,14 +312,13 @@ function ActiveShift({ shift, setShift, reload, nav, cfg, onLogout, stale, lastS
           <h1>{site}</h1>
           <span><Icon n={shift.shift_type === "night" ? "moon" : "sun"} s={13} />{shiftTypeLabel(shift.shift_type)} · {t("seit {t}", { t: fTime(shift.started_at) })}</span>
         </div>
-        <span className={`badge badge-lg ${overdue ? "badge-danger" : "badge-success"}`}><i className="dot" />{overdue ? t("Überfällig") : t("Im Dienst")}</span>
+        <span className={`badge badge-lg ${overdue ? "badge-danger" : "badge-success"}`}><i className="dot" /><span className="badge-t">{overdue ? t("Überfällig") : t("Im Dienst")}</span></span>
         <GuardMenu nav={nav} onLogout={onLogout} hasShift />
       </header>
 
       <main className="content guard-main">
         {(!online || stale) && <div className="alert alert-warning" role="status"><Icon n="wifiOff" s={16} /><span>{t("Offline · Uhr läuft mit der letzten Serverzeit weiter.")}{lastSync ? ` (${fTime(lastSync)})` : ""}</span></div>}
 
-        {push && push.kind !== "on" && !(window as any).__PROSAFE_DEMO__ && <ReminderSetup push={push} cfg={cfg} onChange={refreshPush} />}
 
         <section className="clock-wrap" aria-live="polite">
           <Ring fraction={overdue ? 1 : remaining / interval} tone={tone}>
@@ -355,6 +355,9 @@ function ActiveShift({ shift, setShift, reload, nav, cfg, onLogout, stale, lastS
           <div><span>{t("Nächste Frist")}</span><b>{fTime(due)}</b></div>
           <div><span>{t("Intervall")}</span><b>{t("{n} min", { n: shift.interval_min ?? 15 })}</b></div>
         </div>
+
+        {/* below the main action: it appears after an async push check and must not push the clock/button down */}
+        {push && push.kind !== "on" && !(window as any).__PROSAFE_DEMO__ && <ReminderSetup push={push} cfg={cfg} onChange={refreshPush} />}
 
         <div className="toggle-row" role="group">
           <button className={`toggle ${push?.kind === "on" ? "on" : ""}`} onClick={() => nav("/benachrichtigungen")}>

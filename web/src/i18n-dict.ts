@@ -776,7 +776,11 @@ export const DICT: Record<string, [string, string]> = {"+{m} min":["+{m} мин"
 "{m} min {s} s":["{m} мин {s} с","{m} min {s} s"],
 "7 Tage":["7 дней","7 days"],
 "30 Tage":["30 дней","30 days"],
-"90 Tage":["90 дней","90 days"]};
+"90 Tage":["90 дней","90 days"],
+"Ihre Sitzung ist abgelaufen. Bitte melden Sie sich erneut an.":["Сессия завершена. Войдите снова.","Your session has ended. Please sign in again."],
+"Seite nicht gefunden":["Страница не найдена","Page not found"],
+"Für diesen Bereich fehlt Ihnen die Berechtigung. Wenden Sie sich an einen Super Admin.":["У вас нет прав на этот раздел. Обратитесь к супер-админу.","You don't have permission for this section. Contact a super admin."],
+"Diese Adresse gibt es nicht (mehr). Prüfen Sie den Link.":["Такого адреса нет (или больше нет). Проверьте ссылку.","This address doesn't exist (anymore). Check the link."]};
 export const PATTERNS: [RegExp, [string, string]][] = [
   [/^(Haus|Eingang|Ausgang|Streife) (\d+)$/, ["$1 $2", "$1 $2"]],
   [/^(Haus|Eingang|Ausgang|Streife) allgemein$/, ["$1 (общий)", "$1 (general)"]],

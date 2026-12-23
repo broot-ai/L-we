@@ -30,12 +30,14 @@ function App() {
   const [cfgErr, setCfgErr] = useState(false);
   const [user, setUser] = useState<any | undefined>(undefined);
   const [path, setPath] = useState(getPath());
+  const [expired, setExpired] = useState(false);
   const nav: Nav = (p) => { location.hash = p; };
 
   useEffect(() => {
     const h = () => setPath(getPath());
     addEventListener("hashchange", h);
-    setUnauthorizedHandler(() => setUser(null));
+    // session ended while working (idle timeout, revoked in "Sitzungen", password changed elsewhere) → say so
+    setUnauthorizedHandler(() => setUser((u: any) => { if (u) setExpired(true); return null; }));
     api("GET", "/api/config").then((c) => { applyDefaultLang(c.default_language); setCfg(c); }).catch(() => setCfgErr(true));
     api("GET", "/api/me").then((r) => { setUser(r.user); setTotpReq(!!r.totp_setup_required); }).catch(() => setUser(null));
     return () => removeEventListener("hashchange", h);
@@ -50,9 +52,9 @@ function App() {
   if (!cfg || user === undefined) return <Splash />;
   const refreshMe = () => api("GET", "/api/me").then((r) => { setUser(r.user); setTotpReq(!!r.totp_setup_required); }).catch(() => setUser(null));
 
-  const logout = async () => { await api("POST", "/api/auth/logout").catch(() => {}); setUser(null); nav("/"); };
+  const logout = async () => { await api("POST", "/api/auth/logout").catch(() => {}); setUser(null); setExpired(false); nav("/"); };
   let screen;
-  if (!user) screen = <Login cfg={cfg} onLogin={(u) => { setUser(u); refreshMe(); nav(u.role === "admin" ? "/ls" : "/"); }} />;
+  if (!user) screen = <Login cfg={cfg} notice={expired ? t("Ihre Sitzung ist abgelaufen. Bitte melden Sie sich erneut an.") : undefined} onLogin={(u) => { setExpired(false); setUser(u); refreshMe(); nav(u.role === "admin" ? "/ls" : "/"); }} />;
   else if (user.must_change_pw) screen = <ChangePassword forced onDone={() => { setUser({ ...user, must_change_pw: 0 }); refreshMe(); }} />;
   else if (user.role === "admin") screen = path === "/passwort" ? <ChangePassword onDone={() => nav("/ls/profile")} />
     : <LeitstelleShell user={user} path={path.startsWith("/ls") ? path : "/ls"} nav={nav} onLogout={logout} onChangePw={() => nav("/passwort")} totpRequired={totpReq} />;
@@ -154,7 +156,7 @@ function AuthLayout({ children }: { children: ReactNode }) {
   );
 }
 
-function Login({ onLogin, cfg }: { onLogin: (u: any) => void; cfg: Cfg }) {
+function Login({ onLogin, cfg, notice }: { onLogin: (u: any) => void; cfg: Cfg; notice?: string }) {
   useLang();
   const [mode, setMode] = useState<"choose" | "staff" | "leitstelle" | "register">("choose");
   const [u, setU] = useState(""); const [p, setP] = useState(""); const [code, setCode] = useState("");
@@ -197,6 +199,7 @@ function Login({ onLogin, cfg }: { onLogin: (u: any) => void; cfg: Cfg }) {
     <AuthLayout>
       <div className="auth-card">
         <div className="auth-mobile-brand"><Brand /></div>
+        {notice && <div className="alert alert-warning" role="status"><Icon n="clock" s={16} /><span>{notice}</span></div>}
         {mode === "choose" && <>
           <div className="auth-head"><h1>{t("Willkommen")}</h1><p>{t("Wählen Sie Ihren Zugang.")}</p></div>
           <div className="role-pick">
