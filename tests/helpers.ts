@@ -44,6 +44,9 @@ export async function setup(start = T(2026, 12, 14, 6, 0)) {
   const mk = (u: string, n: string, r: string) =>
     Number(db.query("INSERT INTO users (username, display_name, password_hash, role, active, must_change_pw, created_at) VALUES (?,?,?,?,1,0,?)").run(u, n, hash, r, clock.now()).lastInsertRowid);
   mk("admin", "Leitstelle Test", "admin"); mk("anna", "Anna Test", "guard"); mk("ben", "Ben Test", "guard");
+  db.query("UPDATE users SET admin_role = 'super_admin', first_name = 'Leitstelle', last_name = 'Test' WHERE username = 'admin'").run();
+  // Mitarbeiter auf alle aktiven Objekte zuweisen (wie die Migration es für Bestandskonten tut)
+  db.query("INSERT OR IGNORE INTO employee_object_assignments (user_id, site_id, assigned_at) SELECT u.id, s.id, ? FROM users u, sites s WHERE u.role = 'guard' AND s.active = 1").run(clock.now());
   const app = createApp(db, clock, { secureCookies: false, demo: true, vapid: null });
   const site = (code: string) => (db.query("SELECT id FROM sites WHERE code = ?").get(code) as any).id as number;
   return { db, clock, app, dir, site, client: (u: string) => new Client(app, u) };

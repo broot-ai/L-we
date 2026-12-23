@@ -11,7 +11,13 @@ import { siteLabel } from "./sites";
  */
 export interface VapidKeys { publicKey: string; privateJwk: JsonWebKey; subject: string }
 
-const b64u = (b: ArrayBuffer | Uint8Array) => Buffer.from(b instanceof Uint8Array ? b : new Uint8Array(b)).toString("base64url");
+// Base64url ohne Node-Buffer (läuft so auch in Cloudflare Workers ohne Node-Kompatibilität)
+const b64u = (b: ArrayBuffer | Uint8Array) => {
+  const u = b instanceof Uint8Array ? b : new Uint8Array(b);
+  let s = ""; for (let i = 0; i < u.length; i++) s += String.fromCharCode(u[i]);
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+};
+const fromB64u = (s: string) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)), (c) => c.charCodeAt(0));
 
 export async function generateVapidKeys() {
   const kp = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]) as CryptoKeyPair;
@@ -23,7 +29,7 @@ export async function generateVapidKeys() {
 export function vapidFromEnv(env: Record<string, string | undefined>): VapidKeys | null {
   const pub = env.VAPID_PUBLIC_KEY, d = env.VAPID_PRIVATE_KEY, subject = env.VAPID_SUBJECT;
   if (!pub || !d || !subject) return null;
-  const raw = Buffer.from(pub, "base64url");
+  let raw: Uint8Array; try { raw = fromB64u(pub); } catch { return null; }
   if (raw.length !== 65 || raw[0] !== 4) return null;
   return {
     publicKey: pub, subject,

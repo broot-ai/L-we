@@ -12,7 +12,7 @@ const MIN = 60_000;
 
 // ───────────────────────── Startseite Mitarbeiter ─────────────────────────
 
-export function GuardHome({ nav, cfg, onLogout }: { nav: Nav; cfg: Cfg; onLogout: () => void }) {
+export function GuardHome({ nav, cfg, onLogout, me }: { nav: Nav; cfg: Cfg; onLogout: () => void; me?: any }) {
   const [shift, setShift] = useState<any | undefined>(undefined);
   const [lastContact, setLastContact] = useState<any>(null);
   const [lastSync, setLastSync] = useState<number | null>(null);
@@ -37,7 +37,7 @@ export function GuardHome({ nav, cfg, onLogout }: { nav: Nav; cfg: Cfg; onLogout
   if (shift === undefined) return <div className="screen center"><p className="muted">{loadErr === "offline" ? "Offline – keine Verbindung zum Server." : loadErr ?? "Lade…"}</p></div>;
   return shift
     ? <ActiveShift shift={shift} setShift={setShift} reload={load} nav={nav} cfg={cfg} onLogout={onLogout} stale={!!loadErr} lastSync={lastSync} />
-    : <StartShift onStarted={setShift} nav={nav} cfg={cfg} onLogout={onLogout} lastContact={lastContact} />;
+    : <StartShift onStarted={setShift} nav={nav} cfg={cfg} onLogout={onLogout} lastContact={lastContact} me={me} />;
 }
 
 // ───────────────────────── Menü ─────────────────────────
@@ -54,6 +54,8 @@ function GuardMenu({ nav, onLogout, hasShift }: { nav: Nav; onLogout: () => void
         <div className="overlay" onClick={() => setOpen(false)}>
           <nav className="sheet" onClick={(e) => e.stopPropagation()} aria-label="Menü">
             <div className="sheet-grip" aria-hidden />
+            <button className="sheet-item" onClick={() => nav("/statistik")}><span>📊</span>Meine Statistik</button>
+            <button className="sheet-item" onClick={() => nav("/posteingang")}><span>📨</span>Benachrichtigungen</button>
             <button className="sheet-item" onClick={() => nav("/schichten")}><span>🕘</span>Meine Schichten</button>
             <button className="sheet-item" onClick={() => nav("/meldungen")}><span>📋</span>Meine Meldungen</button>
             <button className="sheet-item" onClick={() => nav("/benachrichtigungen")}><span>🔔</span>Erinnerungen &amp; Push</button>
@@ -91,7 +93,9 @@ function GuardMenu({ nav, onLogout, hasShift }: { nav: Nav; onLogout: () => void
 const nameOk = (s: string) => /^\S{2,}( \S+)* \S{2,}$/.test(s.trim().replace(/\s+/g, " "));
 const phoneOk = (s: string) => /^\+?[\d ()/-]+$/.test(s.trim()) && s.replace(/\D/g, "").length >= 6 && s.replace(/\D/g, "").length <= 20;
 
-function StartShift({ onStarted, nav, cfg, onLogout, lastContact }: { onStarted: (s: any) => void; nav: Nav; cfg: Cfg; onLogout: () => void; lastContact?: { name: string; phone: string } | null }) {
+function StartShift({ onStarted, nav, cfg, onLogout, lastContact, me }: { onStarted: (s: any) => void; nav: Nav; cfg: Cfg; onLogout: () => void; lastContact?: { name: string; phone: string } | null; me?: any }) {
+  // Profil mit Vor-/Nachname und Telefon → keine erneute Eingabe nötig (Server nimmt die Profildaten)
+  const fromProfile = !!(me?.last_name && me?.phone);
   const [sites, setSites] = useState<{ id: number; code: string }[]>([]);
   const [sitesLoaded, setSitesLoaded] = useState(false);
   const [q, setQ] = useState("");
@@ -115,14 +119,14 @@ function StartShift({ onStarted, nav, cfg, onLogout, lastContact }: { onStarted:
   const filtered = useMemo(() => sites.filter((s) => s.code.toLowerCase().includes(q.trim().toLowerCase())), [sites, q]);
   const many = sites.length > 30;                       // Suche nur bei sehr vielen Objekten
   const sel = sites.find((s) => s.id === siteId);
-  const okName = nameOk(name), okPhone = phoneOk(phone);
+  const okName = fromProfile || nameOk(name), okPhone = fromProfile || phoneOk(phone);
 
   const start = async () => {
     setTouched(true);
     if (!siteId || !okName || !okPhone) return;
     setBusy(true); setErr(null);
     try {
-      const r = await api("POST", "/api/shift/start", { site_id: siteId, shift_type: type, worker_name: name, worker_phone: phone });
+      const r = await api("POST", "/api/shift/start", fromProfile ? { site_id: siteId, shift_type: type } : { site_id: siteId, shift_type: type, worker_name: name, worker_phone: phone });
       rememberSite(siteId); navigator.vibrate?.(60); onStarted(r.shift);
     }
     catch (e) { setErr(e instanceof OfflineErr ? "Offline – Dienst wurde NICHT angemeldet. Bitte erneut versuchen." : (e as Error).message); }
@@ -148,9 +152,11 @@ function StartShift({ onStarted, nav, cfg, onLogout, lastContact }: { onStarted:
               <div className={`site-grid cols-${gridCols(g.sites)}`}>{g.sites.map((s) => <SiteBtn key={s.id} s={s} />)}</div>
             </div>
           ))}
-          {!filtered.length && <p className="muted">{sitesLoaded ? "Kein Objekt gefunden." : "Objekte werden geladen…"}</p>}
+          {!filtered.length && <p className="muted">{!sitesLoaded ? "Objekte werden geladen…" : sites.length ? "Kein Objekt gefunden." : "Ihnen ist noch kein Objekt zugewiesen. Bitte an die Leitstelle wenden."}</p>}
         </section>
-        <section className="card">
+        {fromProfile ? (
+          <section className="card card-me"><div className="me-line"><span className="me-av">{(me.first_name?.[0] ?? "?").toUpperCase()}</span><div><b>{me.first_name} {me.last_name}</b><div className="muted small">{me.employee_no} · {me.phone}</div></div></div></section>
+        ) : <section className="card">
           <h2 className="label"><span className="step-no">2</span> Ihre Angaben</h2>
           <label className="field"><span>Vor- und Nachname</span>
             <input className={`input ${touched && !okName ? "input-bad" : ""}`} autoComplete="name" autoCapitalize="words" placeholder="z. B. Max Mustermann" value={name} onChange={(e) => setName(e.target.value)} onBlur={() => setTouched(true)} />
@@ -159,9 +165,9 @@ function StartShift({ onStarted, nav, cfg, onLogout, lastContact }: { onStarted:
             <input className={`input ${touched && !okPhone ? "input-bad" : ""}`} type="tel" inputMode="tel" autoComplete="tel" placeholder="z. B. 0151 23456789" value={phone} onChange={(e) => setPhone(e.target.value)} onBlur={() => setTouched(true)} />
           </label>
           <p className="muted small">Die Leitstelle sieht Name und Nummer, um Sie bei einer offenen Meldung zu erreichen.</p>
-        </section>
+        </section>}
         <section className="card">
-          <h2 className="label"><span className="step-no">3</span> Schicht</h2>
+          <h2 className="label"><span className="step-no">{fromProfile ? 2 : 3}</span> Schicht</h2>
           <div className="segmented" role="radiogroup" aria-label="Schicht">
             {(["day", "night"] as const).map((t) => (
               <button key={t} role="radio" aria-checked={type === t} className={type === t ? "seg seg-big seg-on" : "seg seg-big"} onClick={() => setType(t)}>

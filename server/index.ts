@@ -5,6 +5,10 @@ import { systemClock, OffsetClock } from "./lib/time";
 import { createApp } from "./app";
 import { loadOrCreateVapid, notificationTick } from "./lib/push";
 import { retentionCleanup } from "./lib/services";
+import { ensureViolations } from "./lib/lion";
+import { setTransport } from "./lib/realtime";
+import { sessionUser, readCookie } from "./lib/auth";
+import { kvSet } from "./lib/dbcore";
 
 const env = process.env;
 const root = resolve(import.meta.dir, "..");
@@ -39,9 +43,29 @@ const app = createApp(db, clock, {
 });
 
 const port = Number(env.PORT ?? 8080);
-const server = Bun.serve({ port, hostname: env.HOST ?? "0.0.0.0", maxRequestBodySize: 4 * 1024 * 1024, fetch: app });
+const server = Bun.serve<{ tags: string[] }, {}>({
+  port, hostname: env.HOST ?? "0.0.0.0", maxRequestBodySize: 4 * 1024 * 1024,
+  async fetch(req, srv) {
+    const url = new URL(req.url);
+    if (url.pathname === "/api/ws") {
+      const origin = req.headers.get("origin");
+      if (origin && new URL(origin).host !== url.host) return new Response("Fremder Ursprung", { status: 403 });
+      const user = await sessionUser(db, clock, readCookie(req));
+      if (!user || user.must_change_pw) return new Response("Bitte anmelden", { status: 401 });
+      const tags = user.role === "admin" ? ["admin", "user:" + user.id] : ["user:" + user.id];
+      return srv.upgrade(req, { data: { tags } }) ? (undefined as any) : new Response("Upgrade fehlgeschlagen", { status: 400 });
+    }
+    return app(req, srv);
+  },
+  websocket: {
+    open(ws) { for (const t of ws.data.tags) ws.subscribe(t); ws.send(JSON.stringify({ type: "hello", server_time: clock.now() })); },
+    message(ws, m) { if (m === "ping") ws.send(JSON.stringify({ type: "pong", server_time: clock.now() })); },
+  },
+});
+setTransport((tag, ev) => server.publish(tag, JSON.stringify(ev)));
+setInterval(() => { try { kvSet(db, "last_tick_at", String(clock.now())); ensureViolations(db, clock.now()); } catch (e) { console.error("tick", e); } }, 15_000);
 const delPhoto = (name: string) => db.query("DELETE FROM photos WHERE name = ?").run(name);
 setInterval(() => { notificationTick(db, clock, vapid).catch((e) => console.error("push", e)); }, 10_000);
 const retention = () => { try { retentionCleanup(db, clock, delPhoto); } catch (e) { console.error("retention", e); } };
 setInterval(retention, 3_600_000); retention();
-console.log(`Löwe Service läuft auf http://localhost:${server.port}  ${env.DEMO_MODE === "1" ? "[Demomodus]" : ""}${testTime ? " [Testzeit]" : ""}`);
+console.log(`Lion Security läuft auf http://localhost:${server.port}  ${env.DEMO_MODE === "1" ? "[Demomodus]" : ""}${testTime ? " [Testzeit]" : ""}`);

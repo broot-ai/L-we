@@ -50,9 +50,9 @@ self.addEventListener("push", (e) => {
       const r = await fetch("/api/push/pending", { credentials: "include", cache: "no-store" });
       if (r.ok) list = (await r.json()).notifications || [];
     } catch (_) {}
-    if (list === null) list = [{ id: "x", kind: "reminder", title: "Löwe Service: Meldung fällig?", body: "Bitte App öffnen und Status prüfen." }];
+    if (list === null) list = [{ id: "x", kind: "reminder", title: "Lion Security: Meldung fällig?", body: "Bitte App öffnen und Status prüfen." }];
     // Browser verlangen bei Push eine sichtbare Benachrichtigung – auch wenn sie schon erledigt ist.
-    if (!list.length) list = [{ id: "ok", kind: "info", title: "Löwe Service", body: "Keine offene Meldung." }];
+    if (!list.length) list = [{ id: "ok", kind: "info", title: "Lion Security", body: "Keine offene Meldung." }];
     for (const n of list) await show(n);
     if (list.some((n) => isReminder(n.kind)) && self.navigator.setAppBadge) self.navigator.setAppBadge(1).catch(() => {});
   })());
@@ -76,7 +76,7 @@ async function checkinFromNotification() {
     return;
   }
   const msg = data.message || "Bestätigung fehlgeschlagen.";
-  return self.registration.showNotification("Löwe Service", { body: msg + " Bitte App öffnen.", tag: "prosafe-due", icon: "/icons/icon-192.png", data: { kind: "info" } });
+  return self.registration.showNotification("Lion Security", { body: msg + " Bitte App öffnen.", tag: "prosafe-due", icon: "/icons/icon-192.png", data: { kind: "info" } });
 }
 
 self.addEventListener("notificationclick", (e) => {

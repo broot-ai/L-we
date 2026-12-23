@@ -1,6 +1,16 @@
-# Löwe Service – Wachdienst-App
+# Lion Security – Security Workforce Management & Monitoring
 
 **Live:** https://lion-security.brootai.workers.dev  ·  Cloudflare Worker `lion-security`, Repo `broot-ai/L-we`
+
+## Funktionen (Stand dieser Version)
+
+**Leitstelle** (dunkles Design, Seitenleiste, DE/EN): Dashboard mit 8 Kennzahlen und kritischen Ereignissen · Live-Monitoring (SAFE / PENDING / OVERDUE / CRITICAL / OFFLINE, sekundengenau, Echtzeit per WebSocket, Fallback 15 s) mit Quittieren, Anrufen, Kommentar/Übergabe an Disponenten, Schicht beenden · Verstöße (automatisch je verpasstem Kontrollfenster, verspätet, unberechtigtes Ende, ungültige Schicht, manuell; Status-Workflow mit Verlauf und internen Notizen) · Objekte (Anlegen, Bearbeiten, Status, Statistik) · Mitarbeiter (Freigabe, Sperren, Archivieren, Passwort-Reset, Objekt-Zuweisung, Profil mit Statistik/Schichten/Meldungen/Verstößen/Kommentaren/Verlauf) · Schichten (Filter, manuell anlegen, Korrektur mit Grund, ungültig markieren, löschen mit Schnappschuss) · Vorkommnisse mit Foto · Analytics (Zeiträume, Diagramme, Ranglisten) · Administratoren mit Rollen (Super Admin, Operations Manager, Dispatcher, HR Manager, Auditor, Custom) und Einzelrechten · unveränderliches Admin-Journal (Datenbank-Trigger) · Sitzungen (erzwungenes Abmelden, Leerlauf-Zeitlimit) · Einstellungen (versioniert) · Benachrichtigungszentrale · globale Suche · Export CSV / Excel (.xlsx) / Drucken→PDF · 2FA (TOTP) für Administratoren · JSON-Sicherung (nur Super Admin).
+
+**Mitarbeiter-App:** Selbstregistrierung (Freigabe durch Leitstelle) oder Konto durch Leitstelle · Anmeldung mit Telefonnummer · Dienst nur auf zugewiesenen Objekten · „Ich bin in Ordnung“ mit Alarm/Push · eigene Statistik und Verstöße · Benachrichtigungen.
+
+**Ehrliche Grenzen:** keine SMS-Bestätigung der Telefonnummer (kein SMS-Anbieter angebunden) · Passwort-Hashing PBKDF2-SHA256 (WebCrypto) statt Argon2id/bcrypt, da in Cloudflare Workers ohne Zusatzbibliothek nicht verfügbar · 2FA ohne QR-Code (Schlüssel wird angezeigt) · PDF über die Druckfunktion des Browsers · Serverfehlermeldungen nur Deutsch · Zeitzone fest Europe/Berlin (Einstellung wird gespeichert, aber noch nicht angewendet) · Sicherung nur Export, keine Import-Oberfläche.
+
+**Tests:** `bun test` (54 API-/Szenariotests, Bun-SQLite) · `bun run test:do` (dieselben über den Durable-Object-Adapter) · `bun run test:e2e` (Browser-Test: Registrierung → Freigabe → Dienst → CRITICAL → Verstoß → Rechte).
 
 ## Betrieb auf Cloudflare (aktuell)
 

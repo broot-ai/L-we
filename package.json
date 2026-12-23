@@ -13,7 +13,7 @@
     "seed-demo": "bun run scripts/seed-demo.ts",
     "vapid": "bun run scripts/vapid.ts",
     "test": "bun test tests/api.test.ts",
-    "test:e2e": "bun run scripts/build.ts && node tests/e2e/two-phones.mjs",
+    "test:e2e": "bun run build && node tests/e2e/lion-ui.mjs",
     "typecheck": "tsc --noEmit -p .",
     "deploy": "npx wrangler deploy",
     "test:do": "USE_DO=1 bun test tests/api.test.ts"

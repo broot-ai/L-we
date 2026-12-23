@@ -116,6 +116,7 @@ describe("Doppeltipp und gleichzeitige Anfragen", () => {
     const clock = new TestClock(T(2026, 12, 14, 6, 0));
     const db = openDb(file); seedSites(db, clock.now());
     db.query("INSERT INTO users (username, display_name, password_hash, role, active, must_change_pw, created_at) VALUES ('anna','Anna',?, 'guard',1,0,0)").run(await hashPassword(PW));
+    db.query("INSERT INTO employee_object_assignments (user_id, site_id, assigned_at) SELECT 1, id, 0 FROM sites WHERE code = 'HAUS-5'").run();
     // zwei Server-Instanzen mit EIGENEN DB-Verbindungen auf dieselbe Datei (wie zwei Prozesse)
     const mk = () => Bun.serve({ port: 0, fetch: createApp(openDb(file), clock, { secureCookies: false, demo: false, vapid: null }) });
     const s1 = mk(), s2 = mk();
@@ -373,8 +374,8 @@ describe("Zugriffsschutz", () => {
     const x = client("anna");
     for (let i = 0; i < 5; i++) expect((await x.login("falsch")).status).toBe(401);
     expect((await x.login()).status).toBe(429);
-    db.query("UPDATE users SET active = 0 WHERE username = 'ben'").run();
-    expect((await client("ben").login()).status).toBe(401);
+    db.query("UPDATE users SET active = 0, status = 'suspended' WHERE username = 'ben'").run();
+    expect((await client("ben").login()).status).toBe(403);
   });
 
   test("Erstes Login erzwingt Passwortwechsel", async () => {

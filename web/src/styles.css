@@ -151,19 +151,12 @@ ul.plain { margin: 0; padding-left: 18px; }
 .admin-brand { font-weight: 800; display: flex; align-items: center; gap: 8px; }
 .admin-user { margin-left: auto; display: flex; align-items: center; gap: 8px; }
 .admin-user .muted { color: #c7d2e3; }
-.tabs { display: flex; gap: 4px; overflow-x: auto; }
 .tab { background: transparent; border: 1px solid transparent; color: inherit; font: inherit; font-weight: 600; padding: 8px 12px; border-radius: 10px; cursor: pointer; white-space: nowrap; min-height: 40px; }
 .admin-top .tab { color: #dbe4f0; }
 .admin-top .tab-on { background: #fff; color: var(--navy); }
 .admin-main .tab { border-color: var(--line); background: var(--surface); }
 .admin-main .tab-on { background: var(--navy-2); color: #fff; }
 .admin-main { padding: 16px; display: flex; flex-direction: column; gap: 12px; max-width: 1400px; width: 100%; margin: 0 auto; }
-.kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
-.kpi { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; display: flex; flex-direction: column; font-weight: 600; color: var(--muted); }
-.kpi span { font-size: 1.8rem; font-weight: 800; color: var(--text); font-variant-numeric: tabular-nums; }
-.kpi-red { border-color: var(--red-bright); } .kpi-red span { color: var(--red); }
-.kpi-green span { color: var(--green); }
-.kpi-plain span.small { font-size: .8rem; color: var(--muted); font-weight: 600; }
 .filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .filters .input { width: auto; min-width: 150px; min-height: 42px; padding: 8px 10px; }
 .table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; font-size: .95rem; }
@@ -183,7 +176,6 @@ ul.plain { margin: 0; padding-left: 18px; }
 .settings { display: flex; flex-direction: column; gap: 12px; max-width: 900px; }
 
 @media (max-width: 760px) {
-  .kpis { grid-template-columns: repeat(2, 1fr); }
   .table thead { display: none; }
   .table, .table tbody, .table tr, .table td { display: block; width: 100%; }
   .table tr { border-top: 1px solid var(--line); padding: 8px 4px; }

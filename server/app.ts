@@ -7,6 +7,12 @@ import * as S from "./lib/services";
 import * as A from "./lib/auth";
 import type { VapidKeys } from "./lib/push";
 import { sendPushToUser } from "./lib/push";
+import { adminRoutes } from "./adminRoutes";
+import { listInbox, markRead } from "./lib/inbox";
+import { allowedSites, employeeStats, objLabel } from "./lib/lion";
+import { newTotpSecret, otpauthUri, verifyTotp } from "./lib/totp";
+import { audit, type ReqCtx } from "./lib/audit";
+import { isSuper, hasPerm } from "./lib/perms";
 
 export interface AppConfig {
   secureCookies: boolean;
@@ -47,13 +53,16 @@ export function createApp(db: DB, clock: Clock, cfg: AppConfig) {
 
   async function api(req: Request, url: URL, ip: string): Promise<Response> {
     const p = url.pathname; const m = req.method;
+    const ctx: ReqCtx = { ip, ua: req.headers.get("user-agent") };
     // CSRF-Schutz: schreibende Anfragen müssen den eigenen Header tragen (fremde Seiten können ihn nicht setzen).
     if (m !== "GET" && m !== "HEAD" && req.headers.get("x-prosafe") !== "1") throw forbidden("Ungültige Anfrage-Herkunft.");
 
     if (p === "/api/config" && m === "GET") {
       const s = getSettings(db);
       return json({ demo: cfg.demo, server_time: clock.now(), vapid_public_key: cfg.vapid?.publicKey ?? null,
-        shift_windows: { day: [s.day_start, s.day_end], night: [s.night_start, s.night_end] }, checkin_interval_min: +s.checkin_interval_min });
+        shift_windows: { day: [s.day_start, s.day_end], night: [s.night_start, s.night_end] }, checkin_interval_min: +s.checkin_interval_min,
+        warn_min: +s.warn_min, critical_after_min: +s.critical_after_min, self_registration: s.self_registration !== "0",
+        languages: s.languages.split(","), default_language: s.default_language });
     }
     // ─── Testzeit (nur E2E) ───
     if (cfg.testTimeControl && clock instanceof OffsetClock && p === "/api/test/advance" && m === "POST") {
@@ -61,25 +70,82 @@ export function createApp(db: DB, clock: Clock, cfg: AppConfig) {
     }
     if (p === "/api/auth/login" && m === "POST") {
       const b = await body(req);
-      const r = await A.login(db, clock, b.username, b.password, ip);
+      const r = await A.login(db, clock, b.username ?? b.login, b.password, b.totp, ctx);
       return json({ user: r.user }, 200, { "set-cookie": A.cookieHeader(r.token, cfg.secureCookies) });
+    }
+    if (p === "/api/auth/register" && m === "POST") {
+      const b = await body(req);
+      return json(await A.register(db, clock, b, ctx), 201);
     }
 
     const token = A.readCookie(req);
     const user = await A.sessionUser(db, clock, token);
     if (p === "/api/auth/logout" && m === "POST") {
       // Abmelden beendet NIEMALS den Dienst.
-      await A.logout(db, clock, token, user);
+      await A.logout(db, clock, token, user, ctx);
       return json({ ok: true }, 200, { "set-cookie": A.cookieHeader("", cfg.secureCookies, 0) });
     }
     if (!user) throw new ApiError(401, "unauthenticated", "Bitte anmelden.");
 
-    if (p === "/api/me" && m === "GET") return json({ user, server_time: clock.now() });
+    if (p === "/api/me" && m === "GET") {
+      const st = getSettings(db);
+      return json({ user, server_time: clock.now(), totp_setup_required: isSuper(user as any) && st.require_2fa_super_admin === "1" && !user.totp_enabled });
+    }
     if (p === "/api/auth/password" && m === "POST") {
-      const b = await body(req); await A.changePassword(db, clock, user, b.current, b.next, token!);
+      const b = await body(req); await A.changePassword(db, clock, user, b.current, b.next, ctx);
+      return json({ ok: true });
+    }
+    // ─── 2FA (TOTP, Authenticator-App) für Administratoren ───
+    if (p === "/api/auth/2fa/setup" && m === "POST") {
+      if (user.role !== "admin") throw forbidden();
+      if (user.totp_enabled) throw bad("already_enabled", "2FA ist bereits aktiv.");
+      const secret = newTotpSecret();
+      db.query("UPDATE users SET totp_secret = ? WHERE id = ?").run(secret, user.id);
+      return json({ secret, otpauth: otpauthUri(secret, user.username) });
+    }
+    if (p === "/api/auth/2fa/enable" && m === "POST") {
+      if (user.role !== "admin") throw forbidden();
+      const b = await body(req);
+      const row = db.query("SELECT totp_secret FROM users WHERE id = ?").get(user.id) as any;
+      if (!row?.totp_secret || !(await verifyTotp(row.totp_secret, String(b.code ?? ""), clock.now()))) throw bad("totp_invalid", "Code ist falsch. Bitte Uhrzeit des Handys prüfen und erneut versuchen.");
+      db.query("UPDATE users SET totp_enabled = 1 WHERE id = ?").run(user.id);
+      audit(db, clock.now(), user, "auth.2fa_enabled", "user", user.id, { ctx });
+      return json({ ok: true });
+    }
+    if (p === "/api/auth/2fa/disable" && m === "POST") {
+      if (user.role !== "admin") throw forbidden();
+      const b = await body(req);
+      const row = db.query("SELECT totp_secret, totp_enabled FROM users WHERE id = ?").get(user.id) as any;
+      if (!row?.totp_enabled) throw bad("not_enabled", "2FA ist nicht aktiv.");
+      if (isSuper(user as any) && getSettings(db).require_2fa_super_admin === "1") throw forbidden("Für Super Admins ist 2FA vorgeschrieben.");
+      if (!(await verifyTotp(row.totp_secret, String(b.code ?? ""), clock.now()))) throw bad("totp_invalid", "Code ist falsch.");
+      db.query("UPDATE users SET totp_enabled = 0, totp_secret = NULL WHERE id = ?").run(user.id);
+      audit(db, clock.now(), user, "auth.2fa_disabled", "user", user.id, { ctx });
       return json({ ok: true });
     }
     if (user.must_change_pw) throw new ApiError(403, "must_change_password", "Bitte zuerst das Passwort ändern.");
+    if (isSuper(user as any) && !user.totp_enabled && getSettings(db).require_2fa_super_admin === "1")
+      throw new ApiError(403, "totp_setup_required", "Bitte zuerst die Zwei-Faktor-Anmeldung einrichten.");
+
+    // ─── Benachrichtigungszentrale (alle Rollen) ───
+    if (p === "/api/inbox" && m === "GET") return json(listInbox(db, user.id, { unread: url.searchParams.get("unread") === "1", category: url.searchParams.get("category") || undefined, limit: num(url.searchParams.get("limit")) }));
+    if (p === "/api/inbox/read" && m === "POST") {
+      const b = await body(req);
+      markRead(db, clock.now(), user.id, b.all ? "all" : Array.isArray(b.ids) ? b.ids.map(Number).filter(Number.isInteger).slice(0, 500) : []);
+      return json({ ok: true });
+    }
+    // ─── Mitarbeiter-Übersicht (Statistik, eigene Verstöße, zugewiesene Objekte) ───
+    if (p === "/api/me/overview" && m === "GET") {
+      if (user.role !== "guard") throw forbidden();
+      const now = clock.now();
+      const day = 86_400_000;
+      return json({
+        server_time: now, status: user.status,
+        stats: { all: employeeStats(db, user.id, now), month: employeeStats(db, user.id, now, now - 30 * day), week: employeeStats(db, user.id, now, now - 7 * day) },
+        sites: allowedSites(db, user.id).map((s) => ({ ...s, label: objLabel(s) })),
+        violations: db.query("SELECT id, type, status, occurred_at, overdue_ms, object_label FROM violations WHERE user_id = ? ORDER BY occurred_at DESC LIMIT 50").all(user.id),
+      });
+    }
 
     // ─── Push ───
     if (p === "/api/push/subscribe" && m === "POST") {
@@ -101,7 +167,7 @@ export function createApp(db: DB, clock: Clock, cfg: AppConfig) {
     }
     if (p === "/api/push/test" && m === "POST") {
       db.query("INSERT INTO notifications (user_id, kind, title, body, created_at) VALUES (?,?,?,?,?)")
-        .run(user.id, "test", "Löwe Service · Test", "Push-Benachrichtigungen funktionieren auf diesem Gerät.", clock.now());
+        .run(user.id, "test", "Lion Security · Test", "Push-Benachrichtigungen funktionieren auf diesem Gerät.", clock.now());
       return json(await sendPushToUser(db, cfg.vapid, user.id, clock.now()));
     }
     if (p === "/api/push/pending" && m === "GET") {
@@ -118,7 +184,7 @@ export function createApp(db: DB, clock: Clock, cfg: AppConfig) {
     }
 
     // ─── Mitarbeiter ───
-    if (p === "/api/sites" && m === "GET") return json({ sites: S.listSites(db) });
+    if (p === "/api/sites" && m === "GET") return json({ sites: user.role === "guard" ? allowedSites(db, user.id) : S.listSites(db) });
     if (p === "/api/shift/current" && m === "GET") return json({ shift: S.getActiveShift(db, clock, user.id), last_contact: S.lastContact(db, user.id), server_time: clock.now() });
     if (p === "/api/shift/start" && m === "POST") {
       const b = await body(req); return json({ shift: S.startShift(db, clock, user, Number(b.site_id), b.shift_type, { name: b.worker_name, phone: b.worker_phone }), server_time: clock.now() });
@@ -133,6 +199,7 @@ export function createApp(db: DB, clock: Clock, cfg: AppConfig) {
     mm = p.match(/^\/api\/shifts\/(\d+)$/);
     if (mm && m === "GET") return json({ shift: S.shiftDetail(db, clock, user, +mm[1]), server_time: clock.now() });
 
+    if (user.role === "admin" && p.startsWith("/api/incidents") && !hasPerm(db, user as any, "incidents.view")) throw forbidden("Keine Berechtigung (incidents.view).");
     if (p === "/api/incidents" && m === "GET") return json({ incidents: S.listIncidents(db, user, { status: url.searchParams.get("status") ?? undefined }) });
     if (p === "/api/incidents" && m === "POST") {
       if (user.role !== "guard") throw forbidden();
@@ -149,7 +216,7 @@ export function createApp(db: DB, clock: Clock, cfg: AppConfig) {
         const bytes = new Uint8Array(await photo.arrayBuffer());
         photo_mime = sniffImage(bytes);
         if (!photo_mime) throw bad("photo_type", "Nur JPEG, PNG oder WebP.");
-        photo_file = Buffer.from(crypto.getRandomValues(new Uint8Array(18))).toString("hex");
+        photo_file = [...crypto.getRandomValues(new Uint8Array(18))].map((x) => x.toString(16).padStart(2, "0")).join("");
         db.query("INSERT INTO photos (name, mime, data) VALUES (?, ?, ?)").run(photo_file, photo_mime, bytes);
       }
       try {
@@ -173,36 +240,11 @@ export function createApp(db: DB, clock: Clock, cfg: AppConfig) {
     }
     if (p === "/api/handover" && m === "POST") { const b = await body(req); return json({ notes: S.addHandover(db, clock, user, b.body) }, 201); }
 
-    // ─── Leitstelle (Admin) – jede Route prüft die Rolle serverseitig ───
+    // ─── Leitstelle – Rechteprüfung pro Route in adminRoutes ───
     if (p.startsWith("/api/admin/")) {
       if (user.role !== "admin") throw forbidden();
-      const q = url.searchParams;
-      if (p === "/api/admin/overview" && m === "GET")
-        return json(S.overview(db, clock, { site_id: num(q.get("site_id")), status: q.get("status") || undefined, date: q.get("date") || undefined, shift_type: q.get("shift_type") || undefined }));
-      mm = p.match(/^\/api\/admin\/shifts\/(\d+)\/ack$/);
-      if (mm && m === "POST") { const b = await body(req); return json({ shift: S.acknowledge(db, clock, user, +mm[1], b.comment) }); }
-      mm = p.match(/^\/api\/admin\/shifts\/(\d+)\/delete$/);
-      if (mm && m === "POST") return json(S.adminDeleteShift(db, clock, user, +mm[1]));
-      mm = p.match(/^\/api\/admin\/shifts\/(\d+)\/close$/);
-      if (mm && m === "POST") { const b = await body(req); return json({ shift: S.adminCloseShift(db, clock, user, +mm[1], b.reason) }); }
-      const jf = { site_id: num(q.get("site_id")), user_id: num(q.get("user_id")), date_from: q.get("date_from") || undefined, date_to: q.get("date_to") || undefined, shift_type: q.get("shift_type") || undefined, status: q.get("status") || undefined };
-      if (p === "/api/admin/journal" && m === "GET") return json({ shifts: S.journal(db, clock, jf), server_time: clock.now() });
-      if (p === "/api/admin/journal.csv" && m === "GET") {
-        return new Response(S.journalCsv(db, clock, jf), { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="prosafe-schichten.csv"`, "cache-control": "no-store" } });
-      }
-      mm = p.match(/^\/api\/admin\/incidents\/(\d+)$/);
-      if (mm && m === "POST") { const b = await body(req); return json({ incident: S.updateIncident(db, clock, user, +mm[1], b) }); }
-      if (p === "/api/admin/users" && m === "GET") return json({ users: S.listUsers(db) });
-      if (p === "/api/admin/users" && m === "POST") { const b = await body(req); return json(await S.createUser(db, clock, user, b), 201); }
-      mm = p.match(/^\/api\/admin\/users\/(\d+)$/);
-      if (mm && m === "POST") { const b = await body(req); return json(await S.updateUser(db, clock, user, +mm[1], b)); }
-      if (p === "/api/admin/sites" && m === "GET") return json({ sites: S.listSites(db, true) });
-      if (p === "/api/admin/sites" && m === "POST") { const b = await body(req); return json(S.createSite(db, clock, user, b.code), 201); }
-      mm = p.match(/^\/api\/admin\/sites\/(\d+)$/);
-      if (mm && m === "POST") { const b = await body(req); return json(S.setSiteActive(db, clock, user, +mm[1], !!b.active)); }
-      if (p === "/api/admin/settings" && m === "GET") return json({ settings: getSettings(db) });
-      if (p === "/api/admin/settings" && m === "POST") { const b = await body(req); return json({ settings: S.updateSettings(db, clock, user, b) }); }
-      if (p === "/api/admin/retention/run" && m === "POST") return json(S.retentionCleanup(db, clock, deleteFile));
+      const r = await adminRoutes(db, clock, user, req, url, ctx, json, () => body(req), deleteFile);
+      if (r) return r;
     }
 
     throw notFound("Unbekannter Endpunkt.");

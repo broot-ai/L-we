@@ -21,12 +21,33 @@ export const DEFAULT_SETTINGS: Record<string, string> = {
   escalation_enabled: "1",         // Benachrichtigung an Leitstelle bei Überfälligkeit
   escalation_after_min: "5",       // ... nach X Minuten Überfälligkeit
   retention_days: "180",           // Schichten, Meldungen, Fotos
-  audit_retention_days: "730",     // (ohne Funktion, Journal entfernt)
+  audit_retention_days: "730",     // (nicht genutzt: Admin-Journal wird nie automatisch gelöscht)
+  warn_min: "3",                   // PENDING: weniger als X min bis zur Frist
+  critical_after_min: "10",        // CRITICAL: X min nach Fristablauf ohne Meldung
+  timezone: "Europe/Berlin",
+  admin_session_idle_min: "480",   // Admin-Sitzung endet nach X min ohne Aktivität
+  employee_session_days: "14",
+  login_max_attempts: "5",
+  require_2fa_super_admin: "0",    // 1 = Super Admins müssen 2FA einrichten
+  self_registration: "1",          // Mitarbeiter dürfen sich selbst registrieren (mit Freigabe)
+  require_assignment: "1",         // Dienst nur auf zugewiesenen Objekten
+  default_language: "de",
+  languages: "de,en",
+  notify_shift_events: "1",
 };
 
 /** SQL-Datei in einzelne Anweisungen teilen; PRAGMA-Zeilen auslassen (in Durable Objects nicht erlaubt). */
 export function splitSql(sql: string): string[] {
-  return sql.split("\n").filter((l) => !/^\s*PRAGMA\b/i.test(l)).join("\n")
+  // Zeilenkommentare entfernen (außerhalb von '…'-Literalen), damit „…; -- Kommentar“ korrekt getrennt wird
+  const strip = (l: string) => {
+    let q = false;
+    for (let i = 0; i < l.length; i++) {
+      if (l[i] === "'") q = !q;
+      else if (!q && l[i] === "-" && l[i + 1] === "-") return l.slice(0, i).trimEnd();
+    }
+    return l;
+  };
+  return sql.split("\n").map(strip).filter((l) => !/^\s*PRAGMA\b/i.test(l)).join("\n")
     .split(/;\s*(?:\n|$)/).map((s) => s.replace(/^(\s*--[^\n]*\n)+/g, "").trim()).filter((s) => s && !/^--/.test(s));
 }
 
@@ -45,8 +66,14 @@ export function migrateWith(db: DB, migrations: { name: string; sql: string }[],
 }
 
 export function seedSites(db: DB, now: number) {
-  const ins = db.query("INSERT OR IGNORE INTO sites (code, active, created_at) VALUES (?, 1, ?)");
-  db.transaction(() => { for (const c of SITE_CODES) ins.run(c, now); })();
+  const has = new Set((db.query("SELECT code FROM sites").all() as { code: string }[]).map((r) => r.code));
+  let hasUid = true;
+  try { db.query("SELECT uid FROM sites LIMIT 0").all(); } catch { hasUid = false; }
+  const cols = new Set(hasUid ? ["uid"] : []);
+  const ins = cols.has("uid")
+    ? db.query("INSERT OR IGNORE INTO sites (code, active, created_at, uid, status, updated_at) VALUES (?, 1, ?, ?, 'active', ?)")
+    : db.query("INSERT OR IGNORE INTO sites (code, active, created_at) VALUES (?, 1, ?)");
+  db.transaction(() => { for (const c of SITE_CODES) if (!has.has(c)) cols.has("uid") ? ins.run(c, now, crypto.randomUUID(), now) : ins.run(c, now); })();
 }
 
 export function getSettings(db: DB): Record<string, string> {

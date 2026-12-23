@@ -4,18 +4,23 @@ import { api, ApiErr, OfflineErr, setUnauthorizedHandler } from "./api";
 import { ErrorText, TopBar } from "./ui";
 import { GuardHome } from "./screens/shift";
 import { MyShifts, IncidentForm, MyIncidents, IncidentView, Handover, NotificationsScreen } from "./screens/guard";
-import { AdminShell } from "./screens/admin";
+import { LeitstelleShell } from "./ls/shell";
+import { MyStats, MyInbox, Pending } from "./screens/me";
+import { t, useLang, setLang, getLang } from "./i18n";
 import { BRAND_FULL, LOGO_URL, LOGO_WHITE_URL } from "./brand";
 import { SITE_CODES, groupSites, siteLabel, gridCols, isGeneralSite } from "../../server/lib/sites";
 import "./styles.css";
+import "./lion.css";
 
 export type Nav = (path: string) => void;
-export interface Cfg { demo: boolean; vapid_public_key: string | null; shift_windows: { day: [string, string]; night: [string, string] }; checkin_interval_min: number }
+export interface Cfg { demo: boolean; vapid_public_key: string | null; shift_windows: { day: [string, string]; night: [string, string] }; checkin_interval_min: number; self_registration?: boolean }
 
 const getPath = () => location.hash.replace(/^#/, "") || "/";
 
 function App() {
+  useLang();
   const [cfg, setCfg] = useState<Cfg | null>(null);
+  const [totpReq, setTotpReq] = useState(false);
   const [cfgErr, setCfgErr] = useState(false);
   const [user, setUser] = useState<any | undefined>(undefined);
   const [path, setPath] = useState(getPath());
@@ -26,18 +31,21 @@ function App() {
     addEventListener("hashchange", h);
     setUnauthorizedHandler(() => setUser(null));
     api("GET", "/api/config").then(setCfg).catch(() => setCfgErr(true));
-    api("GET", "/api/me").then((r) => setUser(r.user)).catch(() => setUser(null));
+    api("GET", "/api/me").then((r) => { setUser(r.user); setTotpReq(!!r.totp_setup_required); }).catch(() => setUser(null));
     return () => removeEventListener("hashchange", h);
   }, []);
 
   if (cfgErr) return <NoServer />;
-  if (!cfg || user === undefined) return <div className="screen center"><p className="muted">Wird geladen…</p></div>;
+  if (!cfg || user === undefined) return <div className="screen center"><p className="muted">{t("Wird geladen…")}</p></div>;
+  const refreshMe = () => api("GET", "/api/me").then((r) => { setUser(r.user); setTotpReq(!!r.totp_setup_required); }).catch(() => setUser(null));
 
   const logout = async () => { await api("POST", "/api/auth/logout").catch(() => {}); setUser(null); nav("/"); };
   let screen;
-  if (!user) screen = <Login onLogin={(u) => { setUser(u); nav(u.role === "admin" ? "/leitstelle" : "/"); }} />;
-  else if (user.must_change_pw) screen = <ChangePassword forced onDone={() => setUser({ ...user, must_change_pw: 0 })} />;
-  else if (user.role === "admin") screen = <AdminShell path={path.startsWith("/leitstelle") ? path : "/leitstelle"} nav={nav} cfg={cfg} onLogout={logout} user={user} />;
+  if (!user) screen = <Login cfg={cfg} onLogin={(u) => { setUser(u); refreshMe(); nav(u.role === "admin" ? "/ls" : "/"); }} />;
+  else if (user.must_change_pw) screen = <ChangePassword forced onDone={() => { setUser({ ...user, must_change_pw: 0 }); refreshMe(); }} />;
+  else if (user.role === "admin") screen = path === "/passwort" ? <ChangePassword onDone={() => nav("/ls/profile")} />
+    : <LeitstelleShell user={user} path={path.startsWith("/ls") ? path : "/ls"} nav={nav} onLogout={logout} onChangePw={() => nav("/passwort")} totpRequired={totpReq} />;
+  else if (user.status === "pending") screen = <Pending me={user} onLogout={logout} onRefresh={refreshMe} />;
   else {
     let m;
     if (path === "/schichten") screen = <MyShifts nav={nav} />;
@@ -46,8 +54,10 @@ function App() {
     else if ((m = path.match(/^\/meldung\/(\d+)$/))) screen = <IncidentView id={+m[1]} back={() => nav("/meldungen")} />;
     else if ((m = path.match(/^\/uebergabe\/(\d+)$/))) screen = <Handover siteId={+m[1]} nav={nav} />;
     else if (path === "/benachrichtigungen") screen = <NotificationsScreen back={() => nav("/")} cfg={cfg} />;
+    else if (path === "/statistik") screen = <MyStats nav={nav} />;
+    else if (path === "/posteingang") screen = <MyInbox nav={nav} />;
     else if (path === "/passwort") screen = <ChangePassword onDone={() => nav("/")} />;
-    else screen = <GuardHome nav={nav} cfg={cfg} onLogout={logout} />;
+    else screen = <GuardHome nav={nav} cfg={cfg} onLogout={logout} me={user} />;
   }
   const sim = (window as any).__PROSAFE_DEMO__;
   return <>{sim ? <DemoBar /> : cfg.demo && <div className="demo-bar" role="status">Demomodus · nur fiktive Daten</div>}{screen}</>;
@@ -93,15 +103,20 @@ function NoServer() {
   );
 }
 
-function Login({ onLogin }: { onLogin: (u: any) => void }) {
-  const [mode, setMode] = useState<"choose" | "staff" | "leitstelle">("choose");
-  const [u, setU] = useState(""); const [p, setP] = useState("");
+function Login({ onLogin, cfg }: { onLogin: (u: any) => void; cfg: Cfg }) {
+  useLang();
+  const [mode, setMode] = useState<"choose" | "staff" | "leitstelle" | "register">("choose");
+  const [u, setU] = useState(""); const [p, setP] = useState(""); const [code, setCode] = useState("");
+  const [needTotp, setNeedTotp] = useState(false);
   const [err, setErr] = useState<string | null>(null); const [busy, setBusy] = useState(false);
   const isDemo = !!(window as any).__PROSAFE_DEMO__;
   const submit = async (e: React.FormEvent) => {
     e.preventDefault(); setBusy(true); setErr(null);
-    try { const r = await api("POST", "/api/auth/login", { username: u, password: p }); onLogin(r.user); }
-    catch (e) { setErr(e instanceof OfflineErr ? "Offline – Anmeldung nicht möglich." : (e as Error).message); }
+    try { const r = await api("POST", "/api/auth/login", { login: u, password: p, totp: needTotp ? code : undefined }); onLogin(r.user); }
+    catch (e) {
+      if (e instanceof ApiErr && (e.code === "totp_required" || e.code === "totp_invalid")) { setNeedTotp(true); if (e.code === "totp_invalid") setErr(e.message); }
+      else setErr(e instanceof OfflineErr ? "Offline – Anmeldung nicht möglich." : (e as Error).message);
+    }
     finally { setBusy(false); }
   };
   const demoLeitstelle = async () => {
@@ -111,23 +126,26 @@ function Login({ onLogin }: { onLogin: (u: any) => void }) {
   };
   const form = (
     <>
-      <label className="field"><span>Benutzername</span><input className="input" autoComplete="username" autoCapitalize="none" value={u} onChange={(e) => setU(e.target.value)} required /></label>
-      <label className="field"><span>Passwort</span><input className="input" type="password" autoComplete="current-password" value={p} onChange={(e) => setP(e.target.value)} required /></label>
-      <button className="btn btn-primary btn-xl" disabled={busy}>{busy ? "Wird gesendet…" : "Anmelden"}</button>
+      <label className="field"><span>{mode === "staff" ? t("Telefonnummer oder Benutzername") : t("Benutzername")}</span><input className="input" autoComplete="username" autoCapitalize="none" inputMode={mode === "staff" ? "email" : undefined} value={u} onChange={(e) => setU(e.target.value)} required /></label>
+      <label className="field"><span>{t("Passwort")}</span><input className="input" type="password" autoComplete="current-password" value={p} onChange={(e) => setP(e.target.value)} required /></label>
+      {needTotp && <label className="field"><span>2FA-Code (Authenticator-App)</span><input className="input mono" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} autoFocus required /></label>}
+      <button className="btn btn-primary btn-xl" disabled={busy}>{busy ? "Wird gesendet…" : t("Anmelden")}</button>
     </>
   );
-  const back = <button type="button" className="login-back" onClick={() => { setMode("choose"); setErr(null); }}>‹ Zurück</button>;
+  const back = <button type="button" className="login-back" onClick={() => { setMode("choose"); setErr(null); setNeedTotp(false); }}>‹ {t("Zurück")}</button>;
+  const brand = <div className={`lion-brand ${mode === "choose" ? "" : "lion-brand-sm"}`}><img src="/brand/shield.webp" alt="" /><div><b>LION</b><span>SECURITY</span></div></div>;
+  if (mode === "register") return <Register onBack={() => setMode("staff")} onDone={onLogin} brand={brand} />;
   return (
     <div className="screen login">
       <form className="card narrow login-card" onSubmit={submit}>
-        <div className={`logo-plate ${mode === "choose" ? "" : "logo-small"}`}><img className="login-logo logo-light" src={LOGO_URL} alt={BRAND_FULL} /><img className="login-logo logo-dark" src={LOGO_WHITE_URL} alt="" aria-hidden /></div>
+        {brand}
         {mode === "choose" && (
           <div className="role-pick">
             <button type="button" className="role-tile" onClick={() => setMode("staff")}>
-              <span className="role-icon" aria-hidden>👷</span><span className="role-t">Mitarbeiter</span><span className="role-s">Dienst anmelden · Meldungen</span>
+              <span className="role-icon" aria-hidden>🛡</span><span className="role-t">{t("Mitarbeiter")}</span><span className="role-s">Dienst · Meldungen · Statistik</span>
             </button>
             <button type="button" className="role-tile role-ls" disabled={busy} onClick={() => (isDemo ? demoLeitstelle() : setMode("leitstelle"))}>
-              <span className="role-icon" aria-hidden>🖥</span><span className="role-t">Leitstelle</span><span className="role-s">Übersicht · Verwaltung</span>
+              <span className="role-icon" aria-hidden>🖥</span><span className="role-t">Leitstelle</span><span className="role-s">Monitoring · Verwaltung</span>
             </button>
           </div>
         )}
@@ -139,12 +157,53 @@ function Login({ onLogin }: { onLogin: (u: any) => void }) {
                 <DemoPosts onLogin={onLogin} setErr={setErr} />
                 <details className="login-manual"><summary>Mit Benutzername anmelden</summary>{form}</details>
               </>
-            ) : (<><h2 className="login-h">Anmeldung Mitarbeiter</h2>{form}</>)}
+            ) : (<><h2 className="login-h">{t("Anmelden")} · {t("Mitarbeiter")}</h2>{form}
+              {cfg.self_registration !== false && <button type="button" className="btn btn-secondary" onClick={() => { setErr(null); setMode("register"); }}>{t("Konto erstellen")}</button>}</>)}
           </>
         )}
-        {mode === "leitstelle" && (<>{back}<h2 className="login-h">Anmeldung Leitstelle</h2>{form}</>)}
+        {mode === "leitstelle" && (<>{back}<h2 className="login-h">{t("Anmelden")} · Leitstelle</h2>{form}</>)}
         <ErrorText error={err} />
-        <p className="muted small center-text">Zugang nur mit persönlichem Konto. Konten vergibt die Leitstelle.</p>
+        <div className="login-foot">
+          <span className="muted small">Zugang nur mit persönlichem Konto.</span>
+          <button type="button" className="lang-mini" onClick={() => setLang(getLang() === "de" ? "en" : "de")}>{getLang() === "de" ? "EN" : "DE"}</button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function Register({ onBack, onDone, brand }: { onBack: () => void; onDone: (u: any) => void; brand: React.ReactNode }) {
+  useLang();
+  const [v, setV] = useState({ first_name: "", last_name: "", phone: "", password: "", password_confirm: "" });
+  const [err, setErr] = useState<string | null>(null); const [busy, setBusy] = useState(false);
+  const set = (k: string) => (e: any) => setV({ ...v, [k]: e.target.value });
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault(); setErr(null);
+    if (v.password !== v.password_confirm) return setErr("Passwörter stimmen nicht überein.");
+    setBusy(true);
+    try {
+      await api("POST", "/api/auth/register", v);
+      const r = await api("POST", "/api/auth/login", { login: v.phone, password: v.password });
+      onDone(r.user);
+    } catch (e) { setErr(e instanceof OfflineErr ? "Offline – bitte später erneut versuchen." : (e as Error).message); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div className="screen login">
+      <form className="card narrow login-card" onSubmit={submit}>
+        {brand}
+        <button type="button" className="login-back" onClick={onBack}>‹ {t("Zurück")}</button>
+        <h2 className="login-h">{t("Konto erstellen")}</h2>
+        <div className="row2">
+          <label className="field"><span>{t("Vorname")}</span><input className="input" autoComplete="given-name" value={v.first_name} onChange={set("first_name")} required /></label>
+          <label className="field"><span>{t("Nachname")}</span><input className="input" autoComplete="family-name" value={v.last_name} onChange={set("last_name")} required /></label>
+        </div>
+        <label className="field"><span>{t("Telefon")}</span><input className="input" type="tel" inputMode="tel" autoComplete="tel" placeholder="0151 23456789" value={v.phone} onChange={set("phone")} required /></label>
+        <label className="field"><span>{t("Passwort")} (min. 10 Zeichen, Buchstaben + Ziffern)</span><input className="input" type="password" autoComplete="new-password" value={v.password} onChange={set("password")} required minLength={10} /></label>
+        <label className="field"><span>{t("Passwort wiederholen")}</span><input className="input" type="password" autoComplete="new-password" value={v.password_confirm} onChange={set("password_confirm")} required /></label>
+        <ErrorText error={err} />
+        <button className="btn btn-primary btn-xl" disabled={busy}>{busy ? "Wird gesendet…" : t("Registrieren")}</button>
+        <p className="muted small">Nach der Registrierung prüft die Leitstelle Ihr Konto und gibt es frei. Eine SMS-Bestätigung der Telefonnummer findet nicht statt.</p>
       </form>
     </div>
   );

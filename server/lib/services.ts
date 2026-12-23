@@ -5,9 +5,18 @@ import type { Clock } from "./time";
 import { plannedWindow } from "./time";
 import { ApiError, bad, conflict, forbidden, notFound } from "./errors";
 import { siteLabel, siteOrder } from "./sites";
+import { kvGet, kvSet } from "./dbcore";
+import { audit, fullName, type ReqCtx } from "./audit";
+import { liveStatus, onCheckin, onAdminClose, allowedSites, objLabel, ensureViolations, freezeOpenViolation } from "./lion";
+import { notifyAdmins, notifyUser } from "./inbox";
+import { toAdmins, toUser } from "./realtime";
 
 export type Role = "guard" | "admin";
-export interface User { id: number; username: string; display_name: string; role: Role; active: number; must_change_pw: number }
+export interface User {
+  id: number; username: string; display_name: string; role: Role; active: number; must_change_pw: number;
+  uid?: string; first_name?: string | null; last_name?: string | null; phone?: string | null; status?: string; admin_role?: string | null;
+  employee_no?: string | null; totp_enabled?: boolean; session_uid?: string;
+}
 
 export interface ShiftRow {
   id: number; user_id: number; site_id: number; shift_type: "day" | "night";
@@ -33,7 +42,7 @@ function decorate(db: DB, s: any, now: number) {
     ? db.query(`SELECT a.created_at, a.comment, u.display_name AS admin_name FROM acknowledgements a JOIN users u ON u.id = a.admin_id
                 WHERE a.shift_id = ? AND a.due_at = ? ORDER BY a.id DESC LIMIT 1`).get(s.id, s.next_due_at)
     : null;
-  return { ...s, ...st, acknowledged: ack ?? null };
+  return { ...s, ...st, live_status: liveStatus(s, now), acknowledged: ack ?? null };
 }
 
 // ───────────────────────── Schicht ─────────────────────────
@@ -58,23 +67,35 @@ export function lastContact(db: DB, userId: number) {
   return (db.query("SELECT worker_name AS name, worker_phone AS phone FROM shifts WHERE user_id = ? AND worker_name IS NOT NULL ORDER BY started_at DESC LIMIT 1").get(userId) as any) ?? null;
 }
 
-export function startShift(db: DB, clock: Clock, user: User, siteId: number, type: string, contact?: { name?: unknown; phone?: unknown }) {
+export function startShift(db: DB, clock: Clock, user: User, siteId: number, type: string, contact?: { name?: unknown; phone?: unknown }, sessionUid?: string) {
   if (user.role !== "guard") throw forbidden("Nur Mitarbeiter können Dienste anmelden.");
-  const c = checkContact(contact?.name, contact?.phone);
+  if (user.status && user.status !== "active") throw forbidden(user.status === "pending" ? "Ihr Konto wartet noch auf Freigabe durch die Leitstelle." : "Ihr Konto ist nicht aktiv.");
+  // Profil (Vor-/Nachname, Telefon) hat Vorrang; nur ältere Konten ohne Profil geben Name/Telefon bei Dienstbeginn an.
+  const profileName = [user.first_name, user.last_name].filter(Boolean).join(" ").trim();
+  const c = user.phone && user.last_name ? { name: profileName, phone: user.phone } : checkContact(contact?.name, contact?.phone);
   if (type !== "day" && type !== "night") throw bad("invalid_type", "Bitte Tag- oder Nachtschicht wählen.");
   if (!Number.isInteger(siteId)) throw bad("invalid_site", "Bitte genau ein Objekt wählen.");
   return tx(db, () => {
     const now = clock.now();
-    const site = db.query("SELECT id, code, active FROM sites WHERE id = ?").get(siteId) as any;
-    if (!site || !site.active) throw bad("invalid_site", "Objekt nicht gefunden oder deaktiviert.");
+    const site = db.query("SELECT id, code, name, active, status FROM sites WHERE id = ?").get(siteId) as any;
+    if (!site || !site.active || (site.status && site.status !== "active")) throw bad("invalid_site", "Objekt nicht gefunden oder nicht aktiv.");
+    if (!allowedSites(db, user.id).some((x) => x.id === siteId)) throw forbidden("Dieses Objekt ist Ihnen nicht zugewiesen.");
     const open = db.query("SELECT id FROM shifts WHERE user_id = ? AND ended_at IS NULL").get(user.id);
-    if (open) throw conflict("shift_open", "Es läuft bereits ein Dienst. Bitte zuerst abmelden.");
+    if (open) throw conflict("shift_open", "Es läuft bereits ein Dienst. Bitte zuerst den aktuellen Dienst beenden.");
     const settings = getSettings(db);
     const interval = Math.max(1, parseInt(settings.checkin_interval_min, 10) || 15);
     const w = plannedWindow(type, now, settings);
-    const r = db.query(`INSERT INTO shifts (user_id, site_id, shift_type, started_at, planned_start, planned_end, interval_min, next_due_at, worker_name, worker_phone)
-                        VALUES (?,?,?,?,?,?,?,?,?,?)`).run(user.id, siteId, type, now, w.planned_start, w.planned_end, interval, now + interval * 60_000, c.name, c.phone);
+    const warn = Math.max(0, parseInt(settings.warn_min, 10) || 3), crit = Math.max(1, parseInt(settings.critical_after_min, 10) || 10);
+    const r = db.query(`INSERT INTO shifts (user_id, site_id, shift_type, started_at, planned_start, planned_end, interval_min, next_due_at, worker_name, worker_phone,
+                        uid, status, session_id, warn_min, critical_min, settings_version, source)
+                        VALUES (?,?,?,?,?,?,?,?,?,?,?, 'active', ?, ?, ?, ?, 'employee')`)
+      .run(user.id, siteId, type, now, w.planned_start, w.planned_end, interval, now + interval * 60_000, c.name, c.phone,
+        crypto.randomUUID(), sessionUid ?? null, warn, crit, Number(kvGet(db, "settings_version") ?? 1));
     const id = Number(r.lastInsertRowid);
+    const obj = objLabel(site);
+    notifyAdmins(db, now, "dashboard.view", { category: "shift", priority: "info", title: `Dienstbeginn: ${c.name}`, body: obj, entity_type: "shift", entity_id: String(id) });
+    notifyUser(db, now, user.id, { category: "shift", title: "Dienst gestartet", body: `${obj} · nächste Meldung in ${interval} min` });
+    toAdmins({ type: "shift", shift_id: id }); toUser(user.id, { type: "shift" });
     return getActiveShift(db, clock, user.id);
   });
 }
@@ -102,7 +123,10 @@ export function checkin(db: DB, clock: Clock, user: User, requestId: string) {
       .run(s.id, user.id, requestId, due, now, overdue);
     const next = now + s.interval_min * 60_000;
     db.query("UPDATE shifts SET last_checkin_at = ?, next_due_at = ? WHERE id = ?").run(now, next, s.id);
+    onCheckin(db, now, s, due, now, overdue);              // Verstoß des Fensters ergänzen bzw. „verspätet“ erfassen
     const checkinRow = db.query("SELECT * FROM checkins WHERE id = ?").get(Number(r.lastInsertRowid));
+    if (overdue > 0) notifyUser(db, now, user.id, { category: "confirmation", priority: "warning", title: "Bestätigung verspätet eingegangen", body: `${Math.round(overdue / 60000)} min nach Frist` });
+    toAdmins({ type: "checkin", shift_id: s.id }); toUser(user.id, { type: "checkin" });
     return { duplicate: false, checkin: checkinRow, shift: getActiveShift(db, clock, user.id) };
   });
 }
@@ -113,8 +137,14 @@ export function endShift(db: DB, clock: Clock, user: User, shiftId: number) {
     const s = db.query("SELECT * FROM shifts WHERE id = ?").get(shiftId) as ShiftRow | null;
     if (!s || s.user_id !== user.id) throw notFound("Dienst nicht gefunden.");
     if (s.ended_at != null) throw conflict("already_ended", "Dienst ist bereits beendet.");
-    db.query("UPDATE shifts SET ended_at = ?, end_reason = 'user', next_due_at = NULL WHERE id = ?").run(now, s.id);
-    return shiftDetail(db, clock, user, s.id);
+    ensureViolations(db, now); freezeOpenViolation(db, s.id, now);
+    db.query("UPDATE shifts SET ended_at = ?, end_reason = 'user', next_due_at = NULL, status = 'completed' WHERE id = ?").run(now, s.id);
+    const n = (db.query("SELECT COUNT(*) n, COALESCE(SUM(overdue_ms > 0), 0) late FROM checkins WHERE shift_id = ?").get(s.id) as any);
+    const v = (db.query("SELECT COUNT(*) n FROM violations WHERE shift_id = ?").get(s.id) as any).n;
+    notifyUser(db, now, user.id, { category: "shift", title: "Dienst beendet", body: `${Math.round((now - s.started_at) / 60000)} min · ${n.n} Meldungen · ${v} Verstöße` });
+    notifyAdmins(db, now, "dashboard.view", { category: "shift", priority: "info", title: `Dienstende: ${fullName(user as any)}`, entity_type: "shift", entity_id: String(s.id) });
+    toAdmins({ type: "shift", shift_id: s.id }); toUser(user.id, { type: "shift" });
+    return { ...shiftDetail(db, clock, user, s.id), summary: { duration_ms: now - s.started_at, confirmations: n.n, late: n.late, violations: v } };
   });
 }
 
@@ -171,7 +201,7 @@ export function overview(db: DB, clock: Clock, f: OverviewFilter) {
 const dateFmt = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Berlin", year: "numeric", month: "2-digit", day: "2-digit" });
 export const berlinDate = (ms: number) => dateFmt.format(new Date(ms));
 
-export function acknowledge(db: DB, clock: Clock, admin: User, shiftId: number, comment: string) {
+export function acknowledge(db: DB, clock: Clock, admin: User, shiftId: number, comment: string, ctx: ReqCtx = {}) {
   return tx(db, () => {
     const now = clock.now();
     const s = db.query("SELECT * FROM shifts WHERE id = ?").get(shiftId) as ShiftRow | null;
@@ -180,11 +210,13 @@ export function acknowledge(db: DB, clock: Clock, admin: User, shiftId: number, 
     const c = (comment ?? "").toString().trim().slice(0, 1000) || null;
     db.query("INSERT INTO acknowledgements (shift_id, due_at, admin_id, comment, created_at) VALUES (?,?,?,?,?)").run(s.id, s.next_due_at, admin.id, c, now);
     // bewusst KEINE Änderung an next_due_at – Quittung ist keine Meldung.
+    audit(db, now, admin, "shift.acknowledge", "shift", s.id, { next: { due_at: s.next_due_at, comment: c }, ctx });
+    toAdmins({ type: "ack", shift_id: s.id });
     return shiftDetail(db, clock, admin, s.id);
   });
 }
 
-export function adminCloseShift(db: DB, clock: Clock, admin: User, shiftId: number, reason: string) {
+export function adminCloseShift(db: DB, clock: Clock, admin: User, shiftId: number, reason: string, ctx: ReqCtx = {}) {
   const r = (reason ?? "").toString().trim();
   if (r.length < 3) throw bad("reason_required", "Bitte einen Grund angeben.");
   return tx(db, () => {
@@ -195,20 +227,26 @@ export function adminCloseShift(db: DB, clock: Clock, admin: User, shiftId: numb
     db.query("UPDATE shifts SET ended_at = ?, end_reason = 'admin', closed_by = ?, close_reason = ?, next_due_at = NULL WHERE id = ?")
       .run(now, admin.id, r.slice(0, 1000), s.id);
     // Ursprünglicher Zustand wird ins Journal geschrieben; Meldungen bleiben unverändert.
+    onAdminClose(db, now, admin, s, r, ctx);
     return shiftDetail(db, clock, admin, s.id);
   });
 }
 
 /** Schicht endgültig löschen (inkl. Meldungen/Quittungen). Vorkommnisse bleiben erhalten, nur ohne Schicht-Bezug. */
-export function adminDeleteShift(db: DB, clock: Clock, admin: User, shiftId: number) {
+export function adminDeleteShift(db: DB, clock: Clock, admin: User, shiftId: number, reason = "", ctx: ReqCtx = {}) {
   return tx(db, () => {
-    const s = db.query("SELECT id FROM shifts WHERE id = ?").get(shiftId);
+    const now = clock.now();
+    const s = db.query("SELECT * FROM shifts WHERE id = ?").get(shiftId) as any;
     if (!s) throw notFound("Schicht nicht gefunden.");
+    const checkins = db.query("SELECT due_at, checked_at, overdue_ms FROM checkins WHERE shift_id = ?").all(shiftId);
     db.query("UPDATE incidents SET shift_id = NULL WHERE shift_id = ?").run(shiftId);
     db.query("UPDATE handover_notes SET shift_id = NULL WHERE shift_id = ?").run(shiftId);
-    // Abhängige Zeilen ausdrücklich löschen (nicht auf Fremdschlüssel-Kaskaden verlassen)
+    // Abhängige Zeilen ausdrücklich löschen (nicht auf Fremdschlüssel-Kaskaden verlassen). Verstöße bleiben erhalten.
     for (const tbl of ["checkins", "acknowledgements", "notifications"]) db.query(`DELETE FROM ${tbl} WHERE shift_id = ?`).run(shiftId);
     db.query("DELETE FROM shifts WHERE id = ?").run(shiftId);
+    // Gelöscht, aber nachvollziehbar: vollständiger Stand vorher im unveränderlichen Journal
+    audit(db, now, admin, "shift.delete", "shift", shiftId, { prev: { shift: s, checkins }, description: reason || "Schicht gelöscht", ctx });
+    toAdmins({ type: "shift", shift_id: shiftId }); toUser(s.user_id, { type: "shift" });
     return { ok: true };
   });
 }
@@ -353,78 +391,8 @@ export function addHandover(db: DB, clock: Clock, user: User, body: string) {
 
 // ───────────────────────── Konten & Objekte & Einstellungen ─────────────────────────
 
-export async function createUser(db: DB, clock: Clock, admin: User, input: { username: string; display_name: string; role: string; password: string }) {
-  const username = (input.username ?? "").trim();
-  if (!/^[a-zA-Z0-9._-]{3,40}$/.test(username)) throw bad("invalid_username", "Benutzername: 3–40 Zeichen, Buchstaben/Ziffern/._-");
-  const name = (input.display_name ?? "").trim();
-  if (name.length < 2) throw bad("invalid_name", "Bitte Anzeigenamen angeben.");
-  if (!["guard", "admin"].includes(input.role)) throw bad("invalid_role", "Ungültige Rolle.");
-  if ((input.password ?? "").length < 10) throw bad("weak_password", "Startpasswort: mindestens 10 Zeichen.");
-  const hash = await hashPassword(input.password);
-  try {
-    const r = db.query("INSERT INTO users (username, display_name, password_hash, role, active, must_change_pw, created_at) VALUES (?,?,?,?,1,1,?)")
-      .run(username, name.slice(0, 80), hash, input.role, clock.now());
-    return { id: Number(r.lastInsertRowid) };
-  } catch (e: any) {
-    if (String(e.message).includes("UNIQUE")) throw conflict("username_taken", "Benutzername existiert bereits.");
-    throw e;
-  }
-}
-
-export async function updateUser(db: DB, clock: Clock, admin: User, id: number, input: { active?: boolean; display_name?: string; password?: string; role?: string }) {
-  const u = db.query("SELECT * FROM users WHERE id = ?").get(id) as any;
-  if (!u) throw notFound();
-  const changes: Record<string, unknown> = {};
-  if (input.active !== undefined) {
-    if (id === admin.id && !input.active) throw bad("self_lock", "Eigenes Konto kann nicht deaktiviert werden.");
-    db.query("UPDATE users SET active = ? WHERE id = ?").run(input.active ? 1 : 0, id);
-    if (!input.active) db.query("DELETE FROM sessions WHERE user_id = ?").run(id);
-    changes.active = !!input.active;
-  }
-  if (input.display_name !== undefined && input.display_name.trim().length >= 2) {
-    db.query("UPDATE users SET display_name = ? WHERE id = ?").run(input.display_name.trim().slice(0, 80), id); changes.display_name = input.display_name.trim();
-  }
-  if (input.role !== undefined) {
-    if (!["guard", "admin"].includes(input.role)) throw bad("invalid_role", "Ungültige Rolle.");
-    if (id === admin.id && input.role !== "admin") throw bad("self_demote", "Eigene Admin-Rolle kann nicht entzogen werden.");
-    db.query("UPDATE users SET role = ? WHERE id = ?").run(input.role, id); changes.role = input.role;
-  }
-  if (input.password !== undefined) {
-    if (input.password.length < 10) throw bad("weak_password", "Passwort: mindestens 10 Zeichen.");
-    db.query("UPDATE users SET password_hash = ?, must_change_pw = 1 WHERE id = ?").run(await hashPassword(input.password), id);
-    db.query("DELETE FROM sessions WHERE user_id = ?").run(id);
-    changes.password_reset = true;
-  }
-  return { ok: true };
-}
-
-export function listUsers(db: DB) {
-  return db.query(`SELECT u.id, u.username, u.display_name, u.role, u.active, u.must_change_pw, u.created_at,
-                   (SELECT COUNT(*) FROM shifts s WHERE s.user_id = u.id AND s.ended_at IS NULL) AS open_shifts
-                   FROM users u ORDER BY u.active DESC, u.role, u.display_name`).all();
-}
-
 export function listSites(db: DB, includeInactive = false) {
-  return db.query(`SELECT id, code, active FROM sites ${includeInactive ? "" : "WHERE active = 1"} ORDER BY code`).all();
-}
-
-export function createSite(db: DB, clock: Clock, admin: User, code: string) {
-  const c = (code ?? "").trim().toUpperCase();
-  if (!/^[A-Z0-9-]{2,20}$/.test(c)) throw bad("invalid_code", "Objektcode: 2–20 Zeichen A–Z, 0–9, - (z. B. HAUS-9, STREIFE-7)");
-  try {
-    const r = db.query("INSERT INTO sites (code, active, created_at) VALUES (?,1,?)").run(c, clock.now());
-    return { id: Number(r.lastInsertRowid) };
-  } catch (e: any) {
-    if (String(e.message).includes("UNIQUE")) throw conflict("code_taken", "Objektcode existiert bereits.");
-    throw e;
-  }
-}
-
-export function setSiteActive(db: DB, clock: Clock, admin: User, id: number, active: boolean) {
-  const s = db.query("SELECT code FROM sites WHERE id = ?").get(id) as any;
-  if (!s) throw notFound();
-  db.query("UPDATE sites SET active = ? WHERE id = ?").run(active ? 1 : 0, id);
-  return { ok: true };
+  return db.query(`SELECT id, code, name, active, status FROM sites ${includeInactive ? "" : "WHERE active = 1"} ORDER BY code`).all();
 }
 
 const SETTING_RULES: Record<string, (v: string) => boolean> = {
@@ -440,9 +408,21 @@ const SETTING_RULES: Record<string, (v: string) => boolean> = {
   escalation_after_min: (v) => /^\d+$/.test(v) && +v >= 0 && +v <= 240,
   retention_days: (v) => /^\d+$/.test(v) && +v >= 7 && +v <= 3650,
   audit_retention_days: (v) => /^\d+$/.test(v) && +v >= 30 && +v <= 3650,
+  warn_min: (v) => /^\d+$/.test(v) && +v >= 0 && +v <= 30,
+  critical_after_min: (v) => /^\d+$/.test(v) && +v >= 1 && +v <= 240,
+  timezone: (v) => ["Europe/Berlin", "Europe/Vienna", "Europe/Zurich", "Europe/Amsterdam", "Europe/Paris", "Europe/Warsaw", "Europe/London", "UTC"].includes(v),
+  admin_session_idle_min: (v) => /^\d+$/.test(v) && +v >= 5 && +v <= 1440,
+  employee_session_days: (v) => /^\d+$/.test(v) && +v >= 1 && +v <= 90,
+  login_max_attempts: (v) => /^\d+$/.test(v) && +v >= 3 && +v <= 20,
+  require_2fa_super_admin: (v) => v === "0" || v === "1",
+  self_registration: (v) => v === "0" || v === "1",
+  require_assignment: (v) => v === "0" || v === "1",
+  default_language: (v) => v === "de" || v === "en",
+  languages: (v) => /^(de|en)(,(de|en))*$/.test(v),
+  notify_shift_events: (v) => v === "0" || v === "1",
 };
 
-export function updateSettings(db: DB, clock: Clock, admin: User, inputRaw: Record<string, unknown>) {
+export function updateSettings(db: DB, clock: Clock, admin: User, inputRaw: Record<string, unknown>, ctx: ReqCtx = {}) {
   const { apply_running, ...input } = inputRaw ?? {};
   const before = getSettings(db);
   const changed: Record<string, [string, string]> = {};
@@ -455,12 +435,26 @@ export function updateSettings(db: DB, clock: Clock, admin: User, inputRaw: Reco
     }
     // Meldeintervall auch für laufende Dienste übernehmen:
     // neue Frist = letzte Meldung (bzw. Dienstbeginn) + neues Intervall, frühestens jetzt (keine rückwirkende Überfälligkeit).
+    const now = clock.now();
+    if (Object.keys(changed).length) {
+      // Versionierung: jede Änderung bekommt eine neue Versionsnummer; Schichten merken sich die Version bei Beginn.
+      const ver = Number(kvGet(db, "settings_version") ?? 1) + 1;
+      kvSet(db, "settings_version", String(ver));
+      for (const [k, [o, n]] of Object.entries(changed))
+        db.query("INSERT INTO settings_history (version, key, old_value, new_value, admin_id, created_at) VALUES (?,?,?,?,?,?)").run(ver, k, o ?? null, n, admin.id, now);
+      audit(db, now, admin, "settings.update", "settings", ver, { prev: Object.fromEntries(Object.entries(changed).map(([k, [o]]) => [k, o])), next: Object.fromEntries(Object.entries(changed).map(([k, [, n]]) => [k, n])), ctx });
+    }
+    // Meldeintervall auch für laufende Dienste übernehmen: betrifft nur das AKTUELLE offene Fenster,
+    // bereits gespeicherte Meldungen/Verstöße bleiben unverändert.
     if (apply_running === true || apply_running === "1") {
-      const iv = +getSettings(db).checkin_interval_min;
-      db.query(`UPDATE shifts SET interval_min = ?, next_due_at = MAX(COALESCE(last_checkin_at, started_at) + ? * 60000, ?)
-                WHERE ended_at IS NULL`).run(iv, iv, clock.now());
+      const st = getSettings(db);
+      const iv = +st.checkin_interval_min;
+      db.query(`UPDATE shifts SET interval_min = ?, warn_min = ?, critical_min = ?, next_due_at = MAX(COALESCE(last_checkin_at, started_at) + ? * 60000, ?)
+                WHERE ended_at IS NULL`).run(iv, +st.warn_min || 3, +st.critical_after_min || 10, iv, now);
+      audit(db, now, admin, "settings.apply_running", "settings", null, { next: { checkin_interval_min: iv }, description: "Auf laufende Schichten angewendet", ctx });
     }
   });
+  if (Object.keys(changed).length || apply_running) toAdmins({ type: "settings" });
   return getSettings(db);
 }
 
@@ -480,7 +474,10 @@ export function retentionCleanup(db: DB, clock: Clock, deleteFile: (name: string
     db.query("UPDATE handover_notes SET shift_id = NULL WHERE shift_id IN (SELECT id FROM shifts WHERE ended_at IS NOT NULL AND ended_at < ?)").run(cut);
     const sh = db.query("DELETE FROM shifts WHERE ended_at IS NOT NULL AND ended_at < ?").run(cut).changes;
     db.query("DELETE FROM notifications WHERE created_at < ?").run(now - 7 * 86_400_000);
-    db.query("DELETE FROM sessions WHERE expires_at < ?").run(now);
+    // Mitarbeiter-Sitzungen nach 30 Tagen löschen; Admin-Sitzungen bleiben als Anmeldeverlauf bis zur Aufbewahrungsfrist
+    db.query("DELETE FROM sessions WHERE expires_at < ? AND user_id IN (SELECT id FROM users WHERE role = 'guard')").run(now - 30 * 86_400_000);
+    db.query("DELETE FROM sessions WHERE expires_at < ? AND ended_at IS NOT NULL AND ended_at < ?").run(cut, cut);
+    db.query("DELETE FROM inbox WHERE read_at IS NOT NULL AND created_at < ?").run(now - 90 * 86_400_000);
     for (const p of photos) deleteFile(p.photo_file);
     const res = { incidents: inc, handover: ho, shifts: sh, photos: photos.length };
     return res;

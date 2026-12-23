@@ -14,9 +14,9 @@ export function applyTheme(t: string) {
   if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
   else delete document.documentElement.dataset.theme;
   const dark = t === "dark" || (t !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#0b1220" : "#0f2a4a");
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#0B0D10" : "#12161C");
 }
-applyTheme(get("theme", "auto"));
+applyTheme(get("theme", "dark"));   // Lion Security: dunkles Design als Standard
 
 export function recentSites(): number[] {
   try { return JSON.parse(get("recent_sites", "[]")).filter((x: unknown) => Number.isInteger(x)).slice(0, 4); } catch { return []; }
