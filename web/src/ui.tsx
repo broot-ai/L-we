@@ -1,13 +1,16 @@
+import { createPortal } from "react-dom";
+// Gemeinsame Bausteine der Mitarbeiter-App (mobil) – gleiche Gestaltung wie die Leitstelle.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { serverNow } from "./api";
-import { MARK_URL } from "./brand";
+import { t, tr, useLang, LANGS, setLang, getLang } from "./i18n";
+import { Icon } from "./icons";
 
-/** Tickt jede Sekunde und liefert die aktuelle SERVERzeit. */
+/** Tickt periodisch und liefert die aktuelle SERVERzeit. */
 export function useServerNow(intervalMs = 1000) {
   const [now, setNow] = useState(serverNow());
   useEffect(() => {
-    const t = setInterval(() => setNow(serverNow()), intervalMs);
-    return () => clearInterval(t);
+    const tm = setInterval(() => setNow(serverNow()), intervalMs);
+    return () => clearInterval(tm);
   }, [intervalMs]);
   return now;
 }
@@ -27,74 +30,79 @@ export function usePoll(fn: () => void, ms: number, deps: unknown[] = []) {
   const ref = useRef(fn); ref.current = fn;
   useEffect(() => {
     ref.current();
-    const t = setInterval(() => ref.current(), ms);
+    const tm = setInterval(() => ref.current(), ms);
     const vis = () => { if (document.visibilityState === "visible") ref.current(); };
     document.addEventListener("visibilitychange", vis);
     addEventListener("online", vis);
-    return () => { clearInterval(t); document.removeEventListener("visibilitychange", vis); removeEventListener("online", vis); };
+    return () => { clearInterval(tm); document.removeEventListener("visibilitychange", vis); removeEventListener("online", vis); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ms, ...deps]);
 }
 
-/** Datumsauswahl komplett auf Deutsch (unabhängig von der Sprache des Browsers): Liste der letzten Tage. */
-export function DateSelect({ value, onChange, allLabel, days = 62, label }: { value: string; onChange: (v: string) => void; allLabel: string; days?: number; label: string }) {
-  const opts = (() => {
-    const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Berlin", year: "numeric", month: "2-digit", day: "2-digit" })
-      .formatToParts(serverNow()).map((x) => [x.type, x.value]));
-    const wd = new Intl.DateTimeFormat("de-DE", { timeZone: "UTC", weekday: "short", day: "2-digit", month: "2-digit", year: "numeric" });
-    const out: [string, string][] = [];
-    for (let i = 0; i < days; i++) {
-      const d = new Date(Date.UTC(+p.year, +p.month - 1, +p.day - i, 12));
-      const iso = d.toISOString().slice(0, 10);
-      out.push([iso, (i === 0 ? "Heute · " : i === 1 ? "Gestern · " : "") + wd.format(d)]);
-    }
-    return out;
-  })();
-  return (
-    <select className="input" value={value} onChange={(e) => onChange(e.target.value)} aria-label={label}>
-      <option value="">{allLabel}</option>
-      {value && !opts.some(([v]) => v === value) && <option value={value}>{value.split("-").reverse().join(".")}</option>}
-      {opts.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-    </select>
-  );
-}
-
 export function Dialog(props: { title: string; children: ReactNode; onClose: () => void; actions: ReactNode; tone?: "danger" | "default" }) {
+  useLang();
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if (e.key === "Escape") props.onClose(); };
     addEventListener("keydown", k); return () => removeEventListener("keydown", k);
   }, [props.onClose]);
-  return (
-    <div className="overlay" role="presentation" onClick={(e) => { if (e.target === e.currentTarget) props.onClose(); }}>
-      <div className={`dialog ${props.tone === "danger" ? "dialog-danger" : ""}`} role="dialog" aria-modal="true" aria-labelledby="dlg-title">
-        <h2 id="dlg-title">{props.title}</h2>
-        <div className="dialog-body">{props.children}</div>
-        <div className="dialog-actions">{props.actions}</div>
+  return createPortal(
+    <div className="modal-ov" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) props.onClose(); }}>
+      <div className={`modal modal-sheet ${props.tone === "danger" ? "modal-danger" : ""}`} role="dialog" aria-modal="true" aria-labelledby="dlg-title">
+        <div className="modal-head">
+          {props.tone === "danger" && <span className="modal-ic"><Icon n="violation" /></span>}
+          <h2 id="dlg-title">{props.title}</h2>
+        </div>
+        <div className="modal-body">{props.children}</div>
+        <div className="modal-actions">{props.actions}</div>
       </div>
-    </div>
+    </div>, document.body
   );
 }
 
-export function TopBar(props: { title: string; onBack?: () => void; right?: ReactNode }) {
+export function TopBar(props: { title: string; onBack?: () => void; right?: ReactNode; sub?: ReactNode }) {
+  useLang();
   return (
-    <header className="topbar">
-      {props.onBack ? <button className="icon-btn" onClick={props.onBack} aria-label="Zurück">‹</button> : <img className="brand-img" src={MARK_URL} alt="" aria-hidden />}
-      <h1>{props.title}</h1>
-      <div className="topbar-right">{props.right}</div>
+    <header className="appbar">
+      {props.onBack ? <button className="icon-btn" onClick={props.onBack} aria-label={t("Zurück")}><Icon n="chevronLeft" s={22} /></button> : <img className="appbar-mark" src="/brand/shield.webp" alt="" aria-hidden />}
+      <div className="appbar-t"><h1>{props.title}</h1>{props.sub && <span>{props.sub}</span>}</div>
+      <div className="appbar-r">{props.right}</div>
     </header>
   );
 }
 
 export function ErrorText({ error }: { error?: string | null }) {
-  return error ? <p className="error" role="alert">{error}</p> : null;
+  return error ? <p className="alert alert-danger" role="alert"><Icon n="alertOctagon" s={16} /><span>{error}</span></p> : null;
 }
 
+export function Empty({ icon = "inbox", title, text, action }: { icon?: string; title: string; text?: string; action?: ReactNode }) {
+  return (
+    <div className="empty">
+      <div className="empty-ic"><Icon n={icon} s={26} /></div>
+      <div className="empty-t">{title}</div>
+      {text && <div className="empty-s">{text}</div>}
+      {action}
+    </div>
+  );
+}
+
+export function SkeletonList({ rows = 4 }: { rows?: number }) {
+  return <div className="sk-list" aria-busy="true">{Array.from({ length: rows }, (_, i) => <div key={i} className="sk sk-card" style={{ animationDelay: `${i * 80}ms` }} />)}</div>;
+}
+
+const STATUS_TONE: Record<string, string> = { "Überfällig": "danger", "Im Dienst": "success", "Nicht besetzt": "muted", "Neu": "warning", "In Bearbeitung": "info", "Erledigt": "success" };
 export const StatusPill = ({ status }: { status: string }) => {
-  const cls = status === "Überfällig" ? "pill-red" : status === "Im Dienst" ? "pill-green" : status === "Nicht besetzt" ? "pill-grey"
-    : status === "Neu" ? "pill-amber" : status === "In Bearbeitung" ? "pill-blue" : status === "Erledigt" ? "pill-green" : "pill-grey";
-  const icon = status === "Überfällig" ? "⚠ " : status === "Im Dienst" ? "● " : status === "Erledigt" ? "✓ " : "";
-  return <span className={`pill ${cls}`}>{icon}{status}</span>;
+  useLang();
+  return <span className={`badge badge-${STATUS_TONE[status] ?? "muted"}`}><i className="dot" />{tr(status)}</span>;
 };
+
+export function LangSwitch({ compact }: { compact?: boolean }) {
+  useLang();
+  return (
+    <div className={`langsw ${compact ? "langsw-c" : ""}`} role="radiogroup" aria-label={t("Sprache")}>
+      {LANGS.map((l) => <button key={l.code} role="radio" aria-checked={getLang() === l.code} className={getLang() === l.code ? "on" : ""} onClick={() => setLang(l.code)} title={l.label}>{l.short}</button>)}
+    </div>
+  );
+}
 
 /** Kurzer Signalton (nur möglich, wenn die App offen ist). */
 export function beep() {

@@ -127,6 +127,13 @@ export function createApp(db: DB, clock: Clock, cfg: AppConfig) {
     if (isSuper(user as any) && !user.totp_enabled && getSettings(db).require_2fa_super_admin === "1")
       throw new ApiError(403, "totp_setup_required", "Bitte zuerst die Zwei-Faktor-Anmeldung einrichten.");
 
+    // Sprache des Kontos merken (Push-Texte vom Server in dieser Sprache)
+    if (p === "/api/me/lang" && m === "POST") {
+      const b = await body(req);
+      if (!["de", "ru", "en"].includes(b.lang)) throw bad("invalid_lang", "Ungültige Anfrage.");
+      db.query("UPDATE users SET lang = ? WHERE id = ?").run(b.lang, user.id);
+      return json({ ok: true });
+    }
     // ─── Benachrichtigungszentrale (alle Rollen) ───
     if (p === "/api/inbox" && m === "GET") return json(listInbox(db, user.id, { unread: url.searchParams.get("unread") === "1", category: url.searchParams.get("category") || undefined, limit: num(url.searchParams.get("limit")) }));
     if (p === "/api/inbox/read" && m === "POST") {
@@ -180,7 +187,8 @@ export function createApp(db: DB, clock: Clock, cfg: AppConfig) {
       // Pro Art nur die neueste anzeigen (sonst stapeln sich Wiederholungen)
       const latest = new Map<string, any>();
       for (const r of live) latest.set(r.kind.startsWith("reminder") ? "reminder" : r.kind === "escalation" ? "esc-" + r.id : r.kind, r);
-      return json({ notifications: [...latest.values()].map(({ id, kind, title, body, created_at, due_at }) => ({ id, kind, title, body, created_at, due_at })), server_time: clock.now() });
+      const lang = (db.query("SELECT lang FROM users WHERE id = ?").get(user.id) as any)?.lang ?? "de";
+      return json({ lang, notifications: [...latest.values()].map(({ id, kind, title, body, created_at, due_at }) => ({ id, kind, title, body, created_at, due_at })), server_time: clock.now() });
     }
 
     // ─── Mitarbeiter ───

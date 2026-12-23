@@ -1,3 +1,4 @@
+import { t, tr } from "./i18n";
 // Dünner API-Client. Server ist die einzige Zeitquelle:
 // Wir merken uns (Serverzeit, performance.now()) und rechnen monoton weiter.
 // Verstellt jemand die Handyuhr, ändert das nichts an Fristen oder Anzeige.
@@ -12,7 +13,7 @@ export const isTimeSynced = () => base.synced;
 export class ApiErr extends Error {
   constructor(public status: number, public code: string, message: string) { super(message); }
 }
-export class OfflineErr extends Error { constructor() { super("Keine Verbindung zum Server."); } }
+export class OfflineErr extends Error { constructor() { super(t("Keine Verbindung zum Server.")); } }
 
 let onUnauthorized: (() => void) | null = null;
 export const setUnauthorizedHandler = (fn: () => void) => { onUnauthorized = fn; };
@@ -37,7 +38,7 @@ export async function api<T = any>(method: string, path: string, body?: unknown)
     if (res.status === 401 && onUnauthorized && !path.startsWith("/api/auth/login")) onUnauthorized();
     // 502/503/504 vom Proxy = Server nicht erreichbar → wie offline behandeln
     if (res.status >= 502 && res.status <= 504) throw new OfflineErr();
-    throw new ApiErr(res.status, data?.error ?? "error", data?.message ?? `Fehler ${res.status}`);
+    throw new ApiErr(res.status, data?.error ?? "error", data?.message ? tr(data.message) : t("Fehler {n}", { n: res.status }));
   }
   return data as T;
 }

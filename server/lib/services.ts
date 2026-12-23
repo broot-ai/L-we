@@ -417,8 +417,8 @@ const SETTING_RULES: Record<string, (v: string) => boolean> = {
   require_2fa_super_admin: (v) => v === "0" || v === "1",
   self_registration: (v) => v === "0" || v === "1",
   require_assignment: (v) => v === "0" || v === "1",
-  default_language: (v) => v === "de" || v === "en",
-  languages: (v) => /^(de|en)(,(de|en))*$/.test(v),
+  default_language: (v) => v === "de" || v === "en" || v === "ru",
+  languages: (v) => /^(de|en|ru)(,(de|en|ru))*$/.test(v),
   notify_shift_events: (v) => v === "0" || v === "1",
 };
 

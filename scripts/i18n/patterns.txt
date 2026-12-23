@@ -1,0 +1,28 @@
+# Muster für Texte vom Server (Regex ‖ Русский ‖ English); $1… = Gruppen (werden selbst wieder übersetzt)
+^(Haus|Eingang|Ausgang|Streife) (\d+)$ ‖ $1 $2 ‖ $1 $2
+^(Haus|Eingang|Ausgang|Streife) allgemein$ ‖ $1 (общий) ‖ $1 (general)
+^Überfällig: (.+)$ ‖ Просрочено: $1 ‖ Overdue: $1
+^KRITISCH: (.+)$ ‖ КРИТИЧНО: $1 ‖ CRITICAL: $1
+^(.+) – Meldung seit (\d\d:\d\d) offen$ ‖ $1 — нет отметки с $2 ‖ $1 — check-in open since $2
+^(.+) – seit (\d+) min keine Meldung\. Eingreifen erforderlich\.$ ‖ $1 — нет отметки уже $2 мин. Требуется вмешательство. ‖ $1 — no check-in for $2 min. Action required.
+^Dienstbeginn: (.+)$ ‖ Начало смены: $1 ‖ Shift start: $1
+^Dienstende: (.+)$ ‖ Конец смены: $1 ‖ Shift end: $1
+^(.+) · nächste Meldung in (\d+) min$ ‖ $1 · следующая отметка через $2 мин ‖ $1 · next check-in in $2 min
+^(\d+) min · (\d+) Meldungen · (\d+) Verstöße$ ‖ $1 мин · отметок: $2 · нарушений: $3 ‖ $1 min · $2 check-ins · $3 violations
+^(\d+) min nach Frist$ ‖ через $1 мин после срока ‖ $1 min after the deadline
+^Übergeben: (.+)$ ‖ Передано: $1 ‖ Handed over: $1
+^(.+) \((.+)\) wartet auf Freigabe\.$ ‖ $1 ($2) ждёт одобрения. ‖ $1 ($2) is waiting for approval.
+^(.+) hat (.+) \((.+)\) angelegt\.$ ‖ $1 добавил(а) администратора $2 ($3). ‖ $1 created $2 ($3).
+^(.+) hat (.+) geändert\.$ ‖ $1 изменил(а) $2. ‖ $1 changed $2.
+^Keine Berechtigung \((.+)\)\.$ ‖ Нет доступа ($1). ‖ No permission ($1).
+^Unbekannte Einstellung: (.+)$ ‖ Неизвестный параметр: $1 ‖ Unknown setting: $1
+^Ungültiger Wert für (.+)$ ‖ Недопустимое значение: $1 ‖ Invalid value for $1
+^Unbekannte Rechte: (.+)$ ‖ Неизвестные права: $1 ‖ Unknown permissions: $1
+^Sie können keine Rechte vergeben, die Sie selbst nicht haben: (.+)$ ‖ Нельзя выдать права, которых нет у вас самих: $1 ‖ You cannot grant permissions you do not have yourself: $1
+^Aktion „(.+)“ ist im Status „(.+)“ nicht möglich\.$ ‖ Действие «$1» невозможно в статусе «$2». ‖ Action “$1” is not possible in status “$2”.
+^Fehlgeschlagene Anmeldung für „(.+)“$ ‖ Неудачный вход для «$1» ‖ Failed login for “$1”
+^Schicht als ungültig markiert: (.+)$ ‖ Смена помечена недействительной: $1 ‖ Shift marked invalid: $1
+^Schicht ohne ordnungsgemäße Abmeldung beendet \(Leitstelle\): (.+)$ ‖ Смена завершена без отметки об окончании (диспетчерская): $1 ‖ Shift ended without proper sign-off (control room): $1
+^Meldung nachträglich eingegangen: (\d+) s verspätet$ ‖ Отметка поступила позже: опоздание $1 с ‖ Check-in received late: $1 s
+^Sitzung von Benutzer (\d+) beendet$ ‖ Сессия пользователя $1 завершена ‖ Session of user $1 ended
+^Telefon: (.+)$ ‖ Телефон: $1 ‖ Phone: $1

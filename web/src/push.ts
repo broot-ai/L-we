@@ -1,4 +1,5 @@
 import { api } from "./api";
+import { t } from "./i18n";
 
 export type PushState =
   | { kind: "unsupported"; text: string }
@@ -33,7 +34,7 @@ const b64ToBytes = (b64: string) => {
 
 export async function enablePush(vapidKey: string) {
   const perm = await Notification.requestPermission();
-  if (perm !== "granted") throw new Error("Benachrichtigungen wurden nicht erlaubt.");
+  if (perm !== "granted") throw new Error(t("Benachrichtigungen wurden nicht erlaubt."));
   const reg = await navigator.serviceWorker.ready;
   const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(vapidKey) });
   await api("POST", "/api/push/subscribe", { endpoint: sub.endpoint });

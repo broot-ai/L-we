@@ -348,3 +348,24 @@ describe("Einstellungen, Export, Suche", () => {
     expect((await anna.call("GET", "/api/admin/employees")).status).toBe(403);
   });
 });
+
+describe("Sprachen", () => {
+  test("Konto-Sprache steuert Push-Texte; Standardsprache Russisch einstellbar", async () => {
+    const { clock, client, site, db } = await setup(T(2026, 12, 14, 6, 0));
+    const { notificationTick } = await import("../server/lib/push");
+    const anna = client("anna"); await anna.login();
+    expect((await anna.call("POST", "/api/me/lang", { lang: "xx" })).status).toBe(400);
+    expect((await anna.call("POST", "/api/me/lang", { lang: "ru" })).status).toBe(200);
+    await anna.call("POST", "/api/shift/start", { site_id: site("HAUS-3"), shift_type: "day", ...W });
+    clock.set(T(2026, 12, 14, 6, 15, 0));
+    await notificationTick(db, clock, null);
+    const n = db.query("SELECT title, body FROM notifications WHERE kind = 'reminder'").get() as any;
+    expect(n.title).toBe("⏰ Пора отметиться · Дом 3");
+    expect(n.body).toContain("15 минут прошло");
+    const pend = (await anna.call("GET", "/api/push/pending")).data;
+    expect(pend.lang).toBe("ru");
+    const admin = client("admin"); await admin.login();
+    expect((await admin.call("POST", "/api/admin/settings", { default_language: "ru" })).status).toBe(200);
+    expect((await anna.call("GET", "/api/config")).data.default_language).toBe("ru");
+  });
+});

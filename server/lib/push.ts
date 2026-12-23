@@ -9,6 +9,23 @@ import { siteLabel } from "./sites";
  * Der Service Worker holt Titel/Text danach selbst über /api/push/pending (mit Sitzungs-Cookie).
  * → Keine personenbezogenen Daten beim Push-Anbieter, keine Nutzlast-Verschlüsselung nötig.
  */
+/** Push-Texte in der Sprache des Empfängers (de/ru/en). */
+const SITE_WORD: Record<string, Record<string, string>> = { ru: { Haus: "Дом", Eingang: "Вход", Ausgang: "Выход", Streife: "Патруль", allgemein: "(общий)" }, en: { Haus: "Building", Eingang: "Entrance", Ausgang: "Exit", Streife: "Patrol", allgemein: "(general)" } };
+const site = (s: { code: string; site_name?: string | null; lang?: string }, lang = s.lang) => {
+  if (s.site_name) return s.site_name;
+  const l = siteLabel(s.code); const w = SITE_WORD[lang ?? "de"];
+  return w ? l.split(" ").map((x) => w[x] ?? x).join(" ") : l;
+};
+const PUSH = {
+  de: { prewarnT: (o: string) => `Gleich fällig · ${o}`, prewarnB: (t: string) => `Meldung um ${t} Uhr.`, dueT: (o: string) => `⏰ Meldung fällig · ${o}`, dueB: (n: number) => `${n} Minuten sind um. Bitte „Ich bin in Ordnung“ bestätigen.`,
+    overT: (o: string) => `⚠ Überfällig · ${o}`, overB: (t: string) => `Meldung seit ${t} Uhr offen. Bitte jetzt bestätigen.`, escT: (o: string) => `Überfällig: ${o}`, escB: (n: string, t: string) => `${n} – Meldung seit ${t} Uhr offen.` },
+  ru: { prewarnT: (o: string) => `Скоро срок · ${o}`, prewarnB: (t: string) => `Отметка в ${t}.`, dueT: (o: string) => `⏰ Пора отметиться · ${o}`, dueB: (n: number) => `${n} минут прошло. Подтвердите «Я в порядке».`,
+    overT: (o: string) => `⚠ Просрочено · ${o}`, overB: (t: string) => `Нет отметки с ${t}. Подтвердите сейчас.`, escT: (o: string) => `Просрочено: ${o}`, escB: (n: string, t: string) => `${n} — нет отметки с ${t}.` },
+  en: { prewarnT: (o: string) => `Due soon · ${o}`, prewarnB: (t: string) => `Check-in at ${t}.`, dueT: (o: string) => `⏰ Check-in due · ${o}`, dueB: (n: number) => `${n} minutes are up. Please confirm “I'm OK”.`,
+    overT: (o: string) => `⚠ Overdue · ${o}`, overB: (t: string) => `Check-in open since ${t}. Please confirm now.`, escT: (o: string) => `Overdue: ${o}`, escB: (n: string, t: string) => `${n} — check-in open since ${t}.` },
+};
+const P = (lang?: string | null) => PUSH[(lang ?? "de") as keyof typeof PUSH] ?? PUSH.de;
+
 export interface VapidKeys { publicKey: string; privateJwk: JsonWebKey; subject: string }
 
 // Base64url ohne Node-Buffer (läuft so auch in Cloudflare Workers ohne Node-Kompatibilität)
@@ -86,20 +103,20 @@ export async function notificationTick(db: DB, clock: Clock, keys: VapidKeys | n
   const add = (uid: number, kind: string, s: any, title: string, body: string) => {
     if (ins.run(uid, kind, s.id, s.next_due_at, title, body, now).changes) created.push({ user_id: uid, kind });
   };
-  const shifts = db.query(`SELECT s.id, s.user_id, s.next_due_at, s.interval_min, si.code, u.display_name FROM shifts s
+  const shifts = db.query(`SELECT s.id, s.user_id, s.next_due_at, s.interval_min, si.code, si.name AS site_name, u.display_name, u.lang FROM shifts s
                         JOIN sites si ON si.id = s.site_id JOIN users u ON u.id = s.user_id
                         WHERE s.ended_at IS NULL AND s.next_due_at <= ?`).all(now + prewarn) as any[];
   for (const s of shifts) {
     const due = s.next_due_at as number;
     if (st.reminder_enabled === "1") {
       if (now < due) {
-        if (prewarn) add(s.user_id, "prewarn", s, `Gleich fällig · ${siteLabel(s.code)}`, `Meldung um ${hhmm.format(due)} Uhr.`);
+        if (prewarn) { const x = P(s.lang); add(s.user_id, "prewarn", s, x.prewarnT(site(s)), x.prewarnB(hhmm.format(due))); }
         continue;
       }
-      add(s.user_id, "reminder", s, `⏰ Meldung fällig · ${siteLabel(s.code)}`, `${s.interval_min} Minuten sind um. Bitte „Ich bin in Ordnung“ bestätigen.`);
+      { const x = P(s.lang); add(s.user_id, "reminder", s, x.dueT(site(s)), x.dueB(s.interval_min)); }
       if (repeat) {
         const n = Math.min(10, Math.floor((now - due) / repeat));
-        if (n >= 1) add(s.user_id, `reminder-${n}`, s, `⚠ Überfällig · ${siteLabel(s.code)}`, `Meldung seit ${hhmm.format(due)} Uhr offen. Bitte jetzt bestätigen.`);
+        if (n >= 1) { const x = P(s.lang); add(s.user_id, `reminder-${n}`, s, x.overT(site(s)), x.overB(hhmm.format(due))); }
       }
     }
     if (now < due) continue;
@@ -107,8 +124,8 @@ export async function notificationTick(db: DB, clock: Clock, keys: VapidKeys | n
     if (st.escalation_enabled === "1" && now >= escAt) {
       const acked = db.query("SELECT 1 FROM acknowledgements WHERE shift_id = ? AND due_at = ?").get(s.id, due);
       if (acked) continue;
-      const admins = db.query("SELECT id FROM users WHERE role = 'admin' AND active = 1").all() as { id: number }[];
-      for (const a of admins) add(a.id, "escalation", s, `Überfällig: ${siteLabel(s.code)}`, `${s.display_name} – Meldung seit ${hhmm.format(due)} Uhr offen.`);
+      const admins = db.query("SELECT id, lang FROM users WHERE role = 'admin' AND active = 1").all() as { id: number; lang: string }[];
+      for (const a of admins) { const x = P(a.lang); add(a.id, "escalation", s, x.escT(site(s, a.lang)), x.escB(s.display_name, hhmm.format(due))); }
     }
   }
   const users = [...new Set(created.map((c) => c.user_id))];

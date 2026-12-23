@@ -32,7 +32,7 @@ export const DEFAULT_SETTINGS: Record<string, string> = {
   self_registration: "1",          // Mitarbeiter dürfen sich selbst registrieren (mit Freigabe)
   require_assignment: "1",         // Dienst nur auf zugewiesenen Objekten
   default_language: "de",
-  languages: "de,en",
+  languages: "de,ru,en",
   notify_shift_events: "1",
 };
 

@@ -15,6 +15,8 @@ const env = { ...process.env, DATA_DIR: dataDir, PORT: String(PORT), DEMO_MODE: 
 spawnSync("bun", ["run", "scripts/seed-demo.ts"], { cwd: root, env, stdio: "inherit" });
 const server = spawn("bun", ["run", "server/index.ts"], { cwd: root, env, stdio: ["ignore", "pipe", "inherit"] });
 await new Promise((r) => server.stdout.on("data", (d) => String(d).includes("läuft") && r()));
+process.on("exit", () => { try { server.kill(); } catch {} });
+process.on("uncaughtException", (e) => { console.error(e); try { server.kill(); } catch {} process.exit(1); });
 const fail = (m) => { console.error("FEHLER: " + m); server.kill(); process.exit(1); };
 const expect = async (cond, m) => { if (!(await cond)) fail(m); else console.log("✓ " + m); };
 const browser = await chromium.launch({ channel: "chromium" });
@@ -38,7 +40,7 @@ for (const [f, l, ph] of regs) {
   await g.getByRole("button", { name: /Mitarbeiter/ }).click();
   await g.getByRole("button", { name: "Konto erstellen" }).click();
   await g.getByLabel("Vorname").fill(f); await g.getByLabel("Nachname").fill(l); await g.getByLabel("Telefon").fill(ph);
-  await g.getByLabel(/^Passwort \(/).fill("Sicher-12345"); await g.getByLabel("Passwort wiederholen").fill("Sicher-12345");
+  await g.locator('input[autocomplete="new-password"]').first().fill("Sicher-12345"); await g.getByLabel("Passwort wiederholen").fill("Sicher-12345");
   await g.getByRole("button", { name: "Registrieren" }).click();
   await g.getByText("Registrierung eingegangen").waitFor();
   guards.push(g);
@@ -49,9 +51,9 @@ await expect(guards[0].getByText("wartet auf Freigabe").isVisible(), "Selbstregi
 // 2) Leitstelle
 const a = await mk(1440, 900);
 await a.goto(B + "/");
-await shot(a, "a00-login");
+await a.getByRole("button", { name: /Leitstelle/ }).waitFor(); await shot(a, "a00-login");
 await a.getByRole("button", { name: /Leitstelle/ }).click();
-await a.getByLabel("Benutzername").fill("demo.leitstelle"); await a.getByLabel("Passwort").fill("Demo-Passwort-2026");
+await a.getByLabel("Benutzername").fill("demo.leitstelle"); await a.getByLabel("Passwort", { exact: true }).fill("Demo-Passwort-2026");
 await a.getByRole("button", { name: "Anmelden" }).click();
 await a.getByRole("heading", { name: "Dashboard" }).waitFor();
 await shot(a, "a01-dashboard-empty");
@@ -100,15 +102,15 @@ await shot(a, "a06-violations");
 await a.locator("tbody tr").first().click(); await a.waitForTimeout(800);
 await a.getByRole("button", { name: "In Prüfung" }).click(); await a.waitForTimeout(500);
 await shot(a, "a07-violation-detail");
-await expect(a.getByText("Neu → In Prüfung").isVisible().catch(() => false).then(async (v) => v || (await a.locator(".feed").textContent()).includes("In Prüfung")), "Verstoß-Status geändert, Verlauf protokolliert");
+await expect(a.getByText("Neu → In Prüfung").isVisible().catch(() => false).then(async (v) => v || (await a.locator(".vtimeline").textContent()).includes("In Prüfung")), "Verstoß-Status geändert, Verlauf protokolliert");
 // Admin anlegen
 await a.goto(B + "/#/ls/admins"); await a.waitForTimeout(600);
 await a.getByRole("button", { name: /Administrator anlegen/ }).click();
 await a.getByLabel("Benutzername").fill("dispo1"); await a.getByLabel("Vorname").fill("Sven"); await a.getByLabel("Nachname").fill("Albers");
 await a.getByLabel("Startpasswort").fill("Start-Passwort-1");
-await a.locator(".md select").selectOption("dispatcher");
+await a.locator(".role-opt", { hasText: "Dispatcher" }).click();
 await shot(a, "a08-admin-editor");
-await a.locator(".md").getByRole("button", { name: "Speichern" }).click(); await a.waitForTimeout(600);
+await a.locator(".modal").getByRole("button", { name: "Speichern" }).click(); await a.waitForTimeout(600);
 await shot(a, "a09-admins");
 await expect(a.getByText("Sven Albers").isVisible(), "Administrator mit Rolle Dispatcher angelegt");
 for (const [path, n] of [["/ls/objects", "a10-objects"], ["/ls/shifts", "a11-shifts"], ["/ls/analytics", "a12-analytics"], ["/ls/audit", "a13-audit"], ["/ls/sessions", "a14-sessions"], ["/ls/settings", "a15-settings"], ["/ls/notifications", "a16-notifications"], ["/ls/profile", "a17-profile"]]) {
@@ -118,27 +120,52 @@ await a.goto(B + "/#/ls/objects"); await a.waitForTimeout(600); await a.locator(
 await a.goto(B + "/#/ls/dashboard"); await a.waitForTimeout(800);
 await a.locator(".bell").click(); await a.waitForTimeout(500); await shot(a, "a19-bell");
 await a.keyboard.press("Escape");
-await a.locator(".gs-in").fill("LS-000"); await a.waitForTimeout(600); await shot(a, "a20-search");
-await a.locator(".lang").click(); await a.goto(B + "/#/ls/live"); await a.waitForTimeout(800); await shot(a, "a21-live-en");
-await a.locator(".lang").click();
+await a.locator(".search-trigger").click(); await a.locator(".cmd-in input").fill("LS-000"); await a.waitForTimeout(600); await shot(a, "a20-search"); await a.keyboard.press("Escape");
+// Sprachen: jede Seite einmal auf Russisch und Englisch prüfen – keine deutschen Reste in der Navigation
+const setLang = async (p, label) => { await p.locator(".lang-btn").click(); await p.locator(".dd-menu button", { hasText: label }).click(); await p.waitForTimeout(300); };
+await setLang(a, "Русский");
+for (const [path, n] of [["/ls/dashboard", "r01-dashboard"], ["/ls/live", "r02-live"], ["/ls/violations", "r03-violations"], ["/ls/employees", "r04-employees"], ["/ls/objects", "r05-objects"], ["/ls/shifts", "r06-shifts"], ["/ls/analytics", "r07-analytics"], ["/ls/admins", "r08-admins"], ["/ls/audit", "r09-audit"], ["/ls/sessions", "r10-sessions"], ["/ls/settings", "r11-settings"], ["/ls/profile", "r12-profile"], ["/ls/incidents", "r13-incidents"], ["/ls/notifications", "r14-notifications"]]) {
+  await a.goto(B + "/#" + path); await a.waitForTimeout(900); await shot(a, n);
+  const side = await a.locator(".side-nav").textContent();
+  if (/Verstöße|Mitarbeiter|Schichten|Einstellungen/.test(side)) fail("Deutsche Navigation trotz Russisch auf " + path);
+}
+await expect(a.locator(".side-nav").textContent().then((s) => s.includes("Мониторинг") && s.includes("Нарушения")), "Russisch: Navigation übersetzt");
+await setLang(a, "English");
+await a.goto(B + "/#/ls/live"); await a.waitForTimeout(800); await shot(a, "a21-live-en");
+await expect(a.locator(".side-nav").textContent().then((s) => s.includes("Live monitoring") && s.includes("Violations")), "Englisch: Navigation übersetzt");
+await setLang(a, "Deutsch");
 // Mobil Leitstelle
 const am = await mk(390, 844, true);
 await am.goto(B + "/"); await am.getByRole("button", { name: /Leitstelle/ }).click();
-await am.getByLabel("Benutzername").fill("demo.leitstelle"); await am.getByLabel("Passwort").fill("Demo-Passwort-2026"); await am.getByRole("button", { name: "Anmelden" }).click();
+await am.getByLabel("Benutzername").fill("demo.leitstelle"); await am.getByLabel("Passwort", { exact: true }).fill("Demo-Passwort-2026"); await am.getByRole("button", { name: "Anmelden" }).click();
 await am.waitForTimeout(1200); await shot(am, "a22-mobile-dashboard");
 // Mitarbeiter-Statistik
 await guards[0].goto(B + "/#/statistik"); await guards[0].waitForTimeout(800); await shot(guards[0], "m04-stats");
+// Mitarbeiter-App auf Russisch
+await guards[2].evaluate(() => localStorage.setItem("ls_lang", "ru")); await guards[2].goto(B + "/"); await guards[2].waitForTimeout(1200); await shot(guards[2], "m05-active-ru");
+await expect(guards[2].getByText("Я в порядке").first().isVisible(), "Mitarbeiter-App auf Russisch");
+await guards[2].locator(".alarm-link").last().click().catch(() => {}); await guards[2].waitForTimeout(300); await shot(guards[2], "m07-active-ru-hidden");
+await guards[2].locator(".appbar .icon-btn").last().click(); await guards[2].waitForTimeout(400); await shot(guards[2], "m06-menu-ru"); await guards[2].keyboard.press("Escape");
+// Tablet
+const tab = await mk(820, 1180, true);
+await tab.goto(B + "/"); await tab.getByRole("button", { name: /Leitstelle/ }).click();
+await tab.getByLabel("Benutzername").fill("demo.leitstelle"); await tab.getByLabel("Passwort", { exact: true }).fill("Demo-Passwort-2026"); await tab.getByRole("button", { name: "Anmelden" }).click();
+await tab.waitForTimeout(1500); await shot(tab, "t01-tablet-dashboard");
+await tab.goto(B + "/#/ls/employees"); await tab.waitForTimeout(900); await shot(tab, "t02-tablet-employees");
+// Startseite auf Russisch (Desktop)
+const lp = await mk(1440, 900); await lp.goto(B + "/"); await lp.evaluate(() => localStorage.setItem("ls_lang", "ru")); await lp.reload(); await lp.getByRole("button", { name: /Диспетчерская|Leitstelle/ }).first().waitFor(); await lp.waitForTimeout(400); await shot(lp, "r00-login");
 // Dispatcher sieht keine Verwaltung
 const d = await mk(1280, 800);
 await d.goto(B + "/"); await d.getByRole("button", { name: /Leitstelle/ }).click();
-await d.getByLabel("Benutzername").fill("dispo1"); await d.getByLabel("Passwort").fill("Start-Passwort-1"); await d.getByRole("button", { name: "Anmelden" }).click();
+await d.getByLabel("Benutzername").fill("dispo1"); await d.getByLabel("Passwort", { exact: true }).fill("Start-Passwort-1"); await d.getByRole("button", { name: "Anmelden" }).click();
 await d.getByLabel("Aktuelles Passwort").fill("Start-Passwort-1"); await d.getByLabel(/Neues Passwort/).fill("Dispo-Passwort-77"); await d.getByLabel("Wiederholen").fill("Dispo-Passwort-77");
 await d.getByRole("button", { name: "Speichern" }).click();
 await d.getByRole("heading", { name: "Dashboard" }).waitFor();
-await expect(d.locator(".ls-side").textContent().then((s) => !s.includes("Administratoren") && !s.includes("Admin-Journal") && s.includes("Live-Monitoring")), "Dispatcher: Verwaltung ausgeblendet (Server prüft zusätzlich)");
+await expect(d.locator(".side").textContent().then((s) => !s.includes("Administratoren") && !s.includes("Admin-Journal") && s.includes("Live-Monitoring")), "Dispatcher: Verwaltung ausgeblendet (Server prüft zusätzlich)");
 await d.goto(B + "/#/ls/admins"); await d.waitForTimeout(500);
-await expect(d.getByText("Keine Berechtigung").isVisible(), "Dispatcher: Direktaufruf /ls/admins gesperrt");
+await expect(d.getByText("Keine Berechtigung", { exact: true }).isVisible(), "Dispatcher: Direktaufruf /ls/admins gesperrt");
 const real = errs.filter((e) => !e.includes("navigator.vibrate"));
+for (const e of real) console.log("  JS: " + e);
 await expect(real.length === 0, "Keine JavaScript-Fehler" + (real.length ? ": " + real.join(" | ") : ""));
 await browser.close();
 server.kill();

@@ -63,7 +63,8 @@ const server = Bun.serve<{ tags: string[] }, {}>({
   },
 });
 setTransport((tag, ev) => server.publish(tag, JSON.stringify(ev)));
-setInterval(() => { try { kvSet(db, "last_tick_at", String(clock.now())); ensureViolations(db, clock.now()); } catch (e) { console.error("tick", e); } }, 15_000);
+const tick = () => { try { kvSet(db, "last_tick_at", String(clock.now())); ensureViolations(db, clock.now()); } catch (e) { console.error("tick", e); } };
+tick(); setInterval(tick, 15_000);
 const delPhoto = (name: string) => db.query("DELETE FROM photos WHERE name = ?").run(name);
 setInterval(() => { notificationTick(db, clock, vapid).catch((e) => console.error("push", e)); }, 10_000);
 const retention = () => { try { retentionCleanup(db, clock, delPhoto); } catch (e) { console.error("retention", e); } };

@@ -1,18 +1,23 @@
+import { createPortal } from "react-dom";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, OfflineErr, newRequestId, serverNow, isTimeSynced } from "../api";
-import { fTime, mmss, hhmmss, fLate, shiftTypeLabel } from "../format";
-import { Dialog, ErrorText, useServerNow, usePoll, useOnline, beep } from "../ui";
+import { fTime, mmss, hhmmss, fLate, shiftTypeLabel, fDayLong } from "../format";
+import { Dialog, ErrorText, useServerNow, usePoll, useOnline, beep, LangSwitch, SkeletonList, Empty } from "../ui";
 import { getPushState, enablePush, localNotify, type PushState } from "../push";
 import { usePref, rememberSite, applyTheme, useInstall, isIOS, isStandalone } from "../prefs";
 import { siteLabel, groupSites, gridCols, isGeneralSite } from "../../../server/lib/sites";
-import { BRAND, MARK_URL } from "../brand";
+import { BRAND } from "../brand";
+import { t, tr, useLang } from "../i18n";
+import { Icon } from "../icons";
 import type { Nav, Cfg } from "../main";
 
 const MIN = 60_000;
+const siteName = (s: { code: string; name?: string | null }) => s.name || tr(siteLabel(s.code));
 
 // ───────────────────────── Startseite Mitarbeiter ─────────────────────────
 
 export function GuardHome({ nav, cfg, onLogout, me }: { nav: Nav; cfg: Cfg; onLogout: () => void; me?: any }) {
+  useLang();
   const [shift, setShift] = useState<any | undefined>(undefined);
   const [lastContact, setLastContact] = useState<any>(null);
   const [lastSync, setLastSync] = useState<number | null>(null);
@@ -34,7 +39,11 @@ export function GuardHome({ nav, cfg, onLogout, me }: { nav: Nav; cfg: Cfg; onLo
     return () => navigator.serviceWorker?.removeEventListener("message", h);
   }, []);
 
-  if (shift === undefined) return <div className="screen center"><p className="muted">{loadErr === "offline" ? "Offline – keine Verbindung zum Server." : loadErr ?? "Lade…"}</p></div>;
+  if (shift === undefined) return (
+    <div className="screen"><main className="content">
+      {loadErr ? <Empty icon={loadErr === "offline" ? "wifiOff" : "alertOctagon"} title={loadErr === "offline" ? t("Offline – keine Verbindung zum Server.") : loadErr} action={<button className="btn btn-secondary" onClick={load}><Icon n="refresh" s={16} />{t("Erneut versuchen")}</button>} /> : <SkeletonList rows={5} />}
+    </main></div>
+  );
   return shift
     ? <ActiveShift shift={shift} setShift={setShift} reload={load} nav={nav} cfg={cfg} onLogout={onLogout} stale={!!loadErr} lastSync={lastSync} />
     : <StartShift onStarted={setShift} nav={nav} cfg={cfg} onLogout={onLogout} lastContact={lastContact} me={me} />;
@@ -43,45 +52,50 @@ export function GuardHome({ nav, cfg, onLogout, me }: { nav: Nav; cfg: Cfg; onLo
 // ───────────────────────── Menü ─────────────────────────
 
 function GuardMenu({ nav, onLogout, hasShift }: { nav: Nav; onLogout: () => void; hasShift: boolean }) {
+  useLang();
   const [open, setOpen] = useState(false);
   const [confirmOut, setConfirmOut] = useState(false);
-  const [theme, setTheme] = usePref("theme", "auto");
-  const themes: [string, string][] = [["auto", "Automatisch"], ["light", "Hell"], ["dark", "Dunkel (Nacht)"]];
+  const [theme, setTheme] = usePref("theme", "dark");
+  const themes: [string, string, string][] = [["auto", "Auto", "gauge"], ["light", "Hell", "sun"], ["dark", "Dunkel", "moon"]];
+  const items: [string, string, string][] = [
+    ["/statistik", "Meine Statistik", "analytics"], ["/posteingang", "Benachrichtigungen", "inbox"], ["/schichten", "Meine Schichten", "shifts"],
+    ["/meldungen", "Meine Meldungen", "clipboard"], ["/benachrichtigungen", "Erinnerungen & Push", "bell"], ["/passwort", "Passwort ändern", "key"],
+  ];
   return (
     <>
-      <button className="icon-btn" aria-label="Menü" onClick={() => setOpen(true)}>☰</button>
-      {open && (
-        <div className="overlay" onClick={() => setOpen(false)}>
-          <nav className="sheet" onClick={(e) => e.stopPropagation()} aria-label="Menü">
+      <button className="icon-btn" aria-label={t("Menü")} onClick={() => setOpen(true)}><Icon n="menu" s={22} /></button>
+      {open && createPortal(
+        <div className="sheet-ov" onClick={() => setOpen(false)}>
+          <nav className="sheet" onClick={(e) => e.stopPropagation()} aria-label={t("Menü")}>
             <div className="sheet-grip" aria-hidden />
-            <button className="sheet-item" onClick={() => nav("/statistik")}><span>📊</span>Meine Statistik</button>
-            <button className="sheet-item" onClick={() => nav("/posteingang")}><span>📨</span>Benachrichtigungen</button>
-            <button className="sheet-item" onClick={() => nav("/schichten")}><span>🕘</span>Meine Schichten</button>
-            <button className="sheet-item" onClick={() => nav("/meldungen")}><span>📋</span>Meine Meldungen</button>
-            <button className="sheet-item" onClick={() => nav("/benachrichtigungen")}><span>🔔</span>Erinnerungen &amp; Push</button>
-            <div className="sheet-group" role="radiogroup" aria-label="Darstellung">
-              <span className="sheet-label">Darstellung</span>
-              <div className="segmented small-seg">
-                {themes.map(([v, l]) => (
-                  <button key={v} role="radio" aria-checked={theme === v} className={theme === v ? "seg seg-on" : "seg"} onClick={() => { setTheme(v); applyTheme(v); }}>{l}</button>
+            <div className="sheet-list">
+              {items.map(([p, l, ic]) => <button key={p} className="sheet-item" onClick={() => { setOpen(false); nav(p); }}><span className="sheet-ic"><Icon n={ic} s={18} /></span>{t(l)}<Icon n="chevronRight" s={16} className="sheet-go" /></button>)}
+            </div>
+            <div className="sheet-group">
+              <span className="sheet-label">{t("Sprache")}</span>
+              <LangSwitch />
+            </div>
+            <div className="sheet-group" role="radiogroup" aria-label={t("Darstellung")}>
+              <span className="sheet-label">{t("Darstellung")}</span>
+              <div className="seg seg-fill">
+                {themes.map(([v, l, ic]) => (
+                  <button key={v} role="radio" aria-checked={theme === v} className={theme === v ? "on" : ""} onClick={() => { setTheme(v); applyTheme(v); }}><Icon n={ic} s={15} />{t(l)}</button>
                 ))}
               </div>
             </div>
-            <button className="sheet-item" onClick={() => nav("/passwort")}><span>🔑</span>Passwort ändern</button>
-            <button className="sheet-item sheet-danger" onClick={() => { setOpen(false); if (hasShift) setConfirmOut(true); else onLogout(); }}><span>⎋</span>Ausloggen</button>
-            <button className="sheet-item muted" onClick={() => setOpen(false)}>Schließen</button>
+            <button className="sheet-item sheet-danger" onClick={() => { setOpen(false); if (hasShift) setConfirmOut(true); else onLogout(); }}><span className="sheet-ic"><Icon n="logout" s={18} /></span>{t("Ausloggen")}</button>
           </nav>
-        </div>
+        </div>, document.body
       )}
       {confirmOut && (
-        <Dialog title="Dienst läuft weiter" tone="danger" onClose={() => setConfirmOut(false)}
+        <Dialog title={t("Dienst läuft weiter")} tone="danger" onClose={() => setConfirmOut(false)}
           actions={<>
-            <button className="btn btn-secondary" onClick={() => setConfirmOut(false)}>Abbrechen</button>
-            <button className="btn btn-danger" onClick={onLogout}>Trotzdem ausloggen</button>
+            <button className="btn btn-secondary" onClick={() => setConfirmOut(false)}>{t("Abbrechen")}</button>
+            <button className="btn btn-danger" onClick={onLogout}>{t("Trotzdem ausloggen")}</button>
           </>}>
-          <p><strong>Ausloggen beendet Ihren Dienst nicht.</strong></p>
-          <p>Die Meldefristen laufen weiter. Ohne Meldung zeigt die Leitstelle Sie als <strong>„Überfällig“</strong>. Erinnerungen kommen dann nicht mehr auf dieses Gerät.</p>
-          <p>Zum Beenden des Dienstes: „Dienst abmelden“.</p>
+          <p><strong>{t("Ausloggen beendet Ihren Dienst nicht.")}</strong></p>
+          <p>{t("Die Meldefristen laufen weiter. Ohne Meldung zeigt die Leitstelle Sie als „Überfällig“. Erinnerungen kommen dann nicht mehr auf dieses Gerät.")}</p>
+          <p>{t("Zum Beenden des Dienstes: „Dienst abmelden“.")}</p>
         </Dialog>
       )}
     </>
@@ -94,9 +108,10 @@ const nameOk = (s: string) => /^\S{2,}( \S+)* \S{2,}$/.test(s.trim().replace(/\s
 const phoneOk = (s: string) => /^\+?[\d ()/-]+$/.test(s.trim()) && s.replace(/\D/g, "").length >= 6 && s.replace(/\D/g, "").length <= 20;
 
 function StartShift({ onStarted, nav, cfg, onLogout, lastContact, me }: { onStarted: (s: any) => void; nav: Nav; cfg: Cfg; onLogout: () => void; lastContact?: { name: string; phone: string } | null; me?: any }) {
+  useLang();
   // Profil mit Vor-/Nachname und Telefon → keine erneute Eingabe nötig (Server nimmt die Profildaten)
   const fromProfile = !!(me?.last_name && me?.phone);
-  const [sites, setSites] = useState<{ id: number; code: string }[]>([]);
+  const [sites, setSites] = useState<{ id: number; code: string; name?: string | null }[]>([]);
   const [sitesLoaded, setSitesLoaded] = useState(false);
   const [q, setQ] = useState("");
   const [siteId, setSiteId] = useState<number | null>(null);
@@ -116,7 +131,7 @@ function StartShift({ onStarted, nav, cfg, onLogout, lastContact, me }: { onStar
       if (hit) setSiteId(hit.id);
     }).catch((e) => setErr(e.message));
   }, []);
-  const filtered = useMemo(() => sites.filter((s) => s.code.toLowerCase().includes(q.trim().toLowerCase())), [sites, q]);
+  const filtered = useMemo(() => sites.filter((s) => (s.code + " " + siteName(s)).toLowerCase().includes(q.trim().toLowerCase())), [sites, q]);
   const many = sites.length > 30;                       // Suche nur bei sehr vielen Objekten
   const sel = sites.find((s) => s.id === siteId);
   const okName = fromProfile || nameOk(name), okPhone = fromProfile || phoneOk(phone);
@@ -129,51 +144,58 @@ function StartShift({ onStarted, nav, cfg, onLogout, lastContact, me }: { onStar
       const r = await api("POST", "/api/shift/start", fromProfile ? { site_id: siteId, shift_type: type } : { site_id: siteId, shift_type: type, worker_name: name, worker_phone: phone });
       rememberSite(siteId); navigator.vibrate?.(60); onStarted(r.shift);
     }
-    catch (e) { setErr(e instanceof OfflineErr ? "Offline – Dienst wurde NICHT angemeldet. Bitte erneut versuchen." : (e as Error).message); }
+    catch (e) { setErr(e instanceof OfflineErr ? t("Offline – Dienst wurde NICHT angemeldet. Bitte erneut versuchen.") : (e as Error).message); }
     finally { setBusy(false); }
   };
-  const SiteBtn = ({ s }: { s: { id: number; code: string } }) => (
-    <button role="radio" aria-checked={siteId === s.id} className={`site ${siteId === s.id ? "site-on" : ""} ${isGeneralSite(s.code) ? "site-wide" : ""}`} onClick={() => setSiteId(s.id)} data-code={s.code}>{siteLabel(s.code)}</button>
-  );
-  const missing = !siteId ? "Objekt wählen" : !okName ? "Vor- und Nachname eingeben" : !okPhone ? "Telefonnummer eingeben" : null;
+  const missing = !siteId ? t("Objekt wählen") : !okName ? t("Vor- und Nachname eingeben") : !okPhone ? t("Telefonnummer eingeben") : null;
+  const greet = hour < 11 ? "Guten Morgen" : hour < 18 ? "Guten Tag" : "Guten Abend";
 
   return (
     <div className="screen">
-      <header className="topbar"><img className="brand-img" src={MARK_URL} alt="" aria-hidden /><h1>Dienst anmelden</h1><div className="topbar-right"><GuardMenu nav={nav} onLogout={onLogout} hasShift={false} /></div></header>
+      <header className="appbar">
+        <img className="appbar-mark" src="/brand/shield.webp" alt="" aria-hidden />
+        <div className="appbar-t"><h1>{t("Dienst anmelden")}</h1><span>{fDayLong(serverNow())}</span></div>
+        <div className="appbar-r"><GuardMenu nav={nav} onLogout={onLogout} hasShift={false} /></div>
+      </header>
       <main className="content">
+        {fromProfile && (
+          <section className="hello">
+            <span className="avatar avatar-lg">{(me.first_name?.[0] ?? "?").toUpperCase()}{(me.last_name?.[0] ?? "").toUpperCase()}</span>
+            <div><span className="hello-g">{t(greet)},</span><b>{me.first_name} {me.last_name}</b><small>{me.employee_no} · {me.phone}</small></div>
+          </section>
+        )}
         <section className="card">
-          <h2 className="label"><span className="step-no">1</span> Objekt {sel && <span className="chosen">{siteLabel(sel.code)}</span>}</h2>
-          {many && (
-            <input className="input input-search" type="search" inputMode="search" autoCapitalize="characters" placeholder="🔍  Objekt suchen" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Objekt suchen" />
-          )}
+          <h2 className="step"><span className="step-no">1</span>{t("Objekt")}{sel && <span className="step-chosen"><Icon n="check" s={14} />{siteName(sel)}</span>}</h2>
+          {many && <div className="input-ic"><Icon n="search" s={17} /><input className="input" type="search" placeholder={t("Objekt suchen")} value={q} onChange={(e) => setQ(e.target.value)} aria-label={t("Objekt suchen")} /></div>}
+          {!sitesLoaded && <div className="site-grid cols-3">{Array.from({ length: 6 }, (_, i) => <div key={i} className="sk sk-site" />)}</div>}
           {groupSites(filtered).map((g) => (
-            <div key={g.title} className="site-block" role="radiogroup" aria-label={g.title}>
-              <div className={`site-block-title ${g.title.endsWith("allgemein") ? "title-bar" : ""}`}>{g.title}</div>
-              <div className={`site-grid cols-${gridCols(g.sites)}`}>{g.sites.map((s) => <SiteBtn key={s.id} s={s} />)}</div>
+            <div key={g.title} className="site-block" role="radiogroup" aria-label={tr(g.title)}>
+              <div className="site-block-title">{tr(g.title)}</div>
+              <div className={`site-grid cols-${gridCols(g.sites)}`}>{g.sites.map((s) => (
+                <button key={s.id} role="radio" aria-checked={siteId === s.id} className={`site ${siteId === s.id ? "site-on" : ""} ${isGeneralSite(s.code) ? "site-wide" : ""}`} onClick={() => setSiteId(s.id)} data-code={s.code}>{siteName(s)}</button>
+              ))}</div>
             </div>
           ))}
-          {!filtered.length && <p className="muted">{!sitesLoaded ? "Objekte werden geladen…" : sites.length ? "Kein Objekt gefunden." : "Ihnen ist noch kein Objekt zugewiesen. Bitte an die Leitstelle wenden."}</p>}
+          {sitesLoaded && !filtered.length && <Empty icon="building" title={sites.length ? t("Kein Objekt gefunden.") : t("Ihnen ist noch kein Objekt zugewiesen.")} text={sites.length ? undefined : t("Bitte an die Leitstelle wenden.")} />}
         </section>
-        {fromProfile ? (
-          <section className="card card-me"><div className="me-line"><span className="me-av">{(me.first_name?.[0] ?? "?").toUpperCase()}</span><div><b>{me.first_name} {me.last_name}</b><div className="muted small">{me.employee_no} · {me.phone}</div></div></div></section>
-        ) : <section className="card">
-          <h2 className="label"><span className="step-no">2</span> Ihre Angaben</h2>
-          <label className="field"><span>Vor- und Nachname</span>
-            <input className={`input ${touched && !okName ? "input-bad" : ""}`} autoComplete="name" autoCapitalize="words" placeholder="z. B. Max Mustermann" value={name} onChange={(e) => setName(e.target.value)} onBlur={() => setTouched(true)} />
+        {!fromProfile && <section className="card">
+          <h2 className="step"><span className="step-no">2</span>{t("Ihre Angaben")}</h2>
+          <label className="field"><span>{t("Vor- und Nachname")}</span>
+            <input className={`input ${touched && !okName ? "input-bad" : ""}`} autoComplete="name" autoCapitalize="words" placeholder={t("z. B. Max Mustermann")} value={name} onChange={(e) => setName(e.target.value)} onBlur={() => setTouched(true)} />
           </label>
-          <label className="field"><span>Telefonnummer</span>
-            <input className={`input ${touched && !okPhone ? "input-bad" : ""}`} type="tel" inputMode="tel" autoComplete="tel" placeholder="z. B. 0151 23456789" value={phone} onChange={(e) => setPhone(e.target.value)} onBlur={() => setTouched(true)} />
+          <label className="field"><span>{t("Telefonnummer")}</span>
+            <input className={`input ${touched && !okPhone ? "input-bad" : ""}`} type="tel" inputMode="tel" autoComplete="tel" placeholder="0151 23456789" value={phone} onChange={(e) => setPhone(e.target.value)} onBlur={() => setTouched(true)} />
           </label>
-          <p className="muted small">Die Leitstelle sieht Name und Nummer, um Sie bei einer offenen Meldung zu erreichen.</p>
+          <p className="hint">{t("Die Leitstelle sieht Name und Nummer, um Sie bei einer offenen Meldung zu erreichen.")}</p>
         </section>}
         <section className="card">
-          <h2 className="label"><span className="step-no">{fromProfile ? 2 : 3}</span> Schicht</h2>
-          <div className="segmented" role="radiogroup" aria-label="Schicht">
-            {(["day", "night"] as const).map((t) => (
-              <button key={t} role="radio" aria-checked={type === t} className={type === t ? "seg seg-big seg-on" : "seg seg-big"} onClick={() => setType(t)}>
-                <span className="seg-icon" aria-hidden>{t === "day" ? "☀" : "☾"}</span>
-                <span className="seg-title">{shiftTypeLabel(t)}</span>
-                <span className="seg-sub">{cfg.shift_windows[t][0]}–{cfg.shift_windows[t][1]}</span>
+          <h2 className="step"><span className="step-no">{fromProfile ? 2 : 3}</span>{t("Schicht")}</h2>
+          <div className="shift-pick" role="radiogroup" aria-label={t("Schicht")}>
+            {(["day", "night"] as const).map((x) => (
+              <button key={x} role="radio" aria-checked={type === x} className={`shift-opt ${type === x ? "on" : ""}`} onClick={() => setType(x)}>
+                <span className="shift-ic"><Icon n={x === "day" ? "sun" : "moon"} s={22} /></span>
+                <b>{shiftTypeLabel(x)}</b>
+                <small>{cfg.shift_windows[x][0]}–{cfg.shift_windows[x][1]}</small>
               </button>
             ))}
           </div>
@@ -181,8 +203,9 @@ function StartShift({ onStarted, nav, cfg, onLogout, lastContact, me }: { onStar
         <ErrorText error={err} />
       </main>
       <footer className="bottom-bar">
-        <button className="btn btn-primary btn-xl" disabled={busy} onClick={start}>
-          {busy ? "Wird gesendet…" : missing && touched ? missing : sel ? `Dienst anmelden · ${siteLabel(sel.code)}` : "Dienst anmelden"}
+        <button className="btn btn-primary btn-xl btn-block" disabled={busy} onClick={start}>
+          {busy ? <span className="spin" /> : <Icon n="shieldCheck" s={20} />}
+          {busy ? t("Wird gesendet…") : missing && touched ? missing : sel ? t("Dienst anmelden · {obj}", { obj: siteName(sel) }) : t("Dienst anmelden")}
         </button>
       </footer>
     </div>
@@ -197,6 +220,9 @@ function Ring({ fraction, tone, children }: { fraction: number; tone: string; ch
   return (
     <div className={`ring ring-${tone}`}>
       <svg viewBox="0 0 100 100" aria-hidden>
+        <defs>
+          <linearGradient id="ringG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#F3D27A" /><stop offset="1" stopColor="#B8892C" /></linearGradient>
+        </defs>
         <circle className="ring-track" cx="50" cy="50" r={R} />
         <circle className="ring-bar" cx="50" cy="50" r={R} strokeDasharray={C} strokeDashoffset={C * (1 - f)} transform="rotate(-90 50 50)" />
       </svg>
@@ -207,6 +233,7 @@ function Ring({ fraction, tone, children }: { fraction: number; tone: string; ch
 
 function ActiveShift({ shift, setShift, reload, nav, cfg, onLogout, stale, lastSync }:
   { shift: any; setShift: (s: any) => void; reload: () => void; nav: Nav; cfg: Cfg; onLogout: () => void; stale: boolean; lastSync: number | null }) {
+  useLang();
   const now = useServerNow(250);
   const online = useOnline();
   const [send, setSend] = useState<"idle" | "sending" | "offline" | "error">("idle");
@@ -221,15 +248,16 @@ function ActiveShift({ shift, setShift, reload, nav, cfg, onLogout, stale, lastS
   const refreshPush = () => getPushState().then(setPush);
   useEffect(() => { refreshPush(); }, []);
 
+  const site = shift.site_name || tr(siteLabel(shift.site_code));
   const due = shift.next_due_at as number;
   const interval = (shift.interval_min ?? 15) * MIN;
   const overdue = now >= due;
   const remaining = Math.min(due - now, interval);
   const soon = !overdue && remaining <= MIN;
-  const tone = overdue ? "red" : soon ? "soon" : "amber";
+  const tone = overdue ? "red" : soon ? "soon" : "gold";
   const showAlarm = overdue && hiddenAlarmFor !== due && send !== "sending";
 
-  // Vorwarnung (1 min) und Alarm bei 15:00 – je einmal pro Frist; danach alle 30 s Ton/Vibration, solange überfällig.
+  // Vorwarnung (1 min) und Alarm bei Fristende – je einmal pro Frist; danach alle 30 s Ton/Vibration, solange überfällig.
   const warned = useRef<number | null>(null), alerted = useRef<number | null>(null), lastBuzz = useRef(0);
   useEffect(() => {
     if (!isTimeSynced()) return;
@@ -238,12 +266,12 @@ function ActiveShift({ shift, setShift, reload, nav, cfg, onLogout, stale, lastS
       alerted.current = due; lastBuzz.current = Date.now();
       navigator.vibrate?.([500, 200, 500, 200, 500]); if (sound === "1") beep();
       (navigator as any).setAppBadge?.(1).catch?.(() => {});
-      if (document.visibilityState !== "visible" && push?.kind !== "on") localNotify("⏰ Meldung fällig · " + siteLabel(shift.site_code), `${shift.interval_min ?? 15} Minuten sind um. Bitte bestätigen.`);
+      if (document.visibilityState !== "visible" && push?.kind !== "on") localNotify(t("Meldung fällig · {obj}", { obj: site }), t("{n} Minuten sind um. Bitte bestätigen.", { n: shift.interval_min ?? 15 }));
     } else if (overdue && document.visibilityState === "visible" && Date.now() - lastBuzz.current > 30_000) {
       lastBuzz.current = Date.now(); navigator.vibrate?.([400, 150, 400]); if (sound === "1") beep();
     }
   }, [now]);
-  useEffect(() => { document.title = overdue ? `⚠ Überfällig · ${BRAND}` : `${mmss(remaining)} · ${BRAND}`; }, [Math.floor(now / 1000)]);
+  useEffect(() => { document.title = overdue ? `⚠ ${t("Überfällig")} · ${BRAND}` : `${mmss(remaining)} · ${BRAND}`; }, [Math.floor(now / 1000)]);
   useEffect(() => () => { document.title = BRAND; }, []);
 
   const checkin = async () => {
@@ -270,7 +298,7 @@ function ActiveShift({ shift, setShift, reload, nav, cfg, onLogout, stale, lastS
   const endShift = async () => {
     setEnding(true);
     try { await api("POST", `/api/shift/${shift.id}/end`); (navigator as any).clearAppBadge?.().catch?.(() => {}); setShift(null); nav("/schichten"); }
-    catch (e) { setMsg(e instanceof OfflineErr ? "Offline – Dienst wurde NICHT abgemeldet." : (e as Error).message); setConfirmEnd(false); }
+    catch (e) { setMsg(e instanceof OfflineErr ? t("Offline – Dienst wurde NICHT abgemeldet.") : (e as Error).message); setConfirmEnd(false); }
     finally { setEnding(false); }
   };
 
@@ -278,107 +306,107 @@ function ActiveShift({ shift, setShift, reload, nav, cfg, onLogout, stale, lastS
 
   return (
     <div className={`screen guard state-${tone}`}>
-      <header className="topbar topbar-guard">
-        <div className="tb-site">
-          <span className="tb-code">{siteLabel(shift.site_code)}</span>
-          <span className="tb-meta">{shift.user_name} · {shift.shift_type === "night" ? "☾" : "☀"} {shiftTypeLabel(shift.shift_type)} · seit {fTime(shift.started_at)}</span>
+      <header className="appbar appbar-guard">
+        <div className="appbar-t">
+          <h1>{site}</h1>
+          <span><Icon n={shift.shift_type === "night" ? "moon" : "sun"} s={13} />{shiftTypeLabel(shift.shift_type)} · {t("seit {t}", { t: fTime(shift.started_at) })}</span>
         </div>
-        <span className={`status-chip chip-${overdue ? "red" : "green"}`}>{overdue ? "⚠ Überfällig" : "● Im Dienst"}</span>
+        <span className={`badge badge-lg ${overdue ? "badge-danger" : "badge-success"}`}><i className="dot" />{overdue ? t("Überfällig") : t("Im Dienst")}</span>
         <GuardMenu nav={nav} onLogout={onLogout} hasShift />
       </header>
 
       <main className="content guard-main">
-        {(!online || stale) && <div className="banner banner-amber" role="status">📡 Offline · Uhr läuft mit der letzten Serverzeit{lastSync ? ` (${fTime(lastSync)})` : ""} weiter.</div>}
+        {(!online || stale) && <div className="alert alert-warning" role="status"><Icon n="wifiOff" s={16} /><span>{t("Offline · Uhr läuft mit der letzten Serverzeit weiter.")}{lastSync ? ` (${fTime(lastSync)})` : ""}</span></div>}
 
         {push && push.kind !== "on" && !(window as any).__PROSAFE_DEMO__ && <ReminderSetup push={push} cfg={cfg} onChange={refreshPush} />}
-
-        <div className="quick-toggles" role="group" aria-label="Schnelleinstellungen">
-          <button className={`qt ${push?.kind === "on" ? "qt-on" : "qt-off"}`} onClick={() => nav("/benachrichtigungen")}>
-            <span className="qt-i">{push?.kind === "on" ? "🔔" : "🔕"}</span><span className="qt-l">Erinnerung</span><span className="qt-s">{push?.kind === "on" ? "an" : "aus"}</span>
-          </button>
-          <button className={`qt ${sound === "1" ? "qt-on" : "qt-off"}`} aria-pressed={sound === "1"} onClick={() => { const n = sound === "1" ? "0" : "1"; setSound(n); if (n === "1") beep(); }}>
-            <span className="qt-i">{sound === "1" ? "🔊" : "🔇"}</span><span className="qt-l">Ton</span><span className="qt-s">{sound === "1" ? "an" : "aus"}</span>
-          </button>
-        </div>
 
         <section className="clock-wrap" aria-live="polite">
           <Ring fraction={overdue ? 1 : remaining / interval} tone={tone}>
             {overdue ? (
               <>
-                <div className="clock-label">⚠ Überfällig seit</div>
+                <div className="clock-label">{t("Überfällig seit")}</div>
                 <div className="clock-digits" data-testid="clock">{hhmmss(now - due)}</div>
-                <div className="clock-sub">Frist war {fTime(due)}</div>
+                <div className="clock-sub">{t("Frist war {t}", { t: fTime(due) })}</div>
               </>
             ) : (
               <>
-                <div className="clock-label">{soon ? "Gleich fällig" : "Nächste Meldung in"}</div>
+                <div className="clock-label">{soon ? t("Gleich fällig") : t("Nächste Meldung in")}</div>
                 <div className="clock-digits" data-testid="clock">{mmss(remaining)}</div>
-                <div className="clock-sub">um {fTime(due)} Uhr</div>
+                <div className="clock-sub">{t("um {t}", { t: fTime(due) })}</div>
               </>
             )}
           </Ring>
         </section>
 
-        <div className="main-action">
-          <button className={`btn btn-ok btn-huge ${overdue ? "pulse" : ""}`} disabled={send === "sending"} onClick={checkin} data-testid="checkin">
-          {send === "sending" ? "Wird gesendet…" : overdue ? "✓ Ich bin in Ordnung" : <span className="btn-wait"><span>✓ Ich bin in Ordnung</span><small>jederzeit möglich · Frist {fTime(due)} Uhr</small></span>}
-          </button>
-
-        </div>
-
-        <div className="times">
-          <div><span className="muted">Letzte Meldung</span><strong>{shift.last_checkin_at ? fTime(shift.last_checkin_at) : "–"}</strong></div>
-          <div><span className="muted">Nächste Frist</span><strong>{fTime(due)}</strong></div>
-        </div>
+        <button className={`btn-checkin ${overdue ? "pulse" : ""}`} disabled={send === "sending"} onClick={checkin} data-testid="checkin">
+          <span className="btn-checkin-ic">{send === "sending" ? <span className="spin spin-lg" /> : <Icon n="check" s={30} />}</span>
+          <span className="btn-checkin-t"><b>{send === "sending" ? t("Wird gesendet…") : t("Ich bin in Ordnung")}</b>
+            {!overdue && send !== "sending" && <small>{t("jederzeit möglich · Frist {t}", { t: fTime(due) })}</small>}</span>
+        </button>
 
         {send === "offline" && !showAlarm && <OfflineBanner onRetry={checkin} />}
         {send === "error" && <ErrorText error={msg} />}
         {send === "idle" && success && !overdue && (
-          <div className="banner banner-green" role="status">✓ Bestätigt um {fTime(Math.abs(success.at))} Uhr{success.late > 0 ? ` · ${fLate(success.late).slice(1)} verspätet` : " · pünktlich"}</div>
+          <div className="alert alert-success" role="status"><Icon n="checkCircle" s={16} /><span>{t("Bestätigt um {t}", { t: fTime(Math.abs(success.at)) })} · {success.late > 0 ? t("{x} verspätet", { x: fLate(success.late).slice(1) }) : t("pünktlich")}</span></div>
         )}
 
-        <div className="actions-row">
-          <button className="btn btn-secondary btn-lg btn-tile" onClick={() => nav("/meldung/neu")}><span className="tile-icon">⚠</span>Vorkommnis melden</button>
-          <button className="btn btn-secondary btn-lg btn-tile" onClick={() => nav(`/uebergabe/${shift.site_id}`)}><span className="tile-icon">📝</span>Schichtübergabe</button>
+        <div className="stat-row">
+          <div><span>{t("Letzte Meldung")}</span><b>{shift.last_checkin_at ? fTime(shift.last_checkin_at) : "–"}</b></div>
+          <div><span>{t("Nächste Frist")}</span><b>{fTime(due)}</b></div>
+          <div><span>{t("Intervall")}</span><b>{t("{n} min", { n: shift.interval_min ?? 15 })}</b></div>
         </div>
-        <button className="btn btn-danger-outline btn-lg" onClick={() => setConfirmEnd(true)}>Dienst abmelden</button>
+
+        <div className="toggle-row" role="group">
+          <button className={`toggle ${push?.kind === "on" ? "on" : ""}`} onClick={() => nav("/benachrichtigungen")}>
+            <Icon n={push?.kind === "on" ? "bell" : "bellOff"} s={18} /><span>{t("Erinnerung")}</span><b>{push?.kind === "on" ? t("an") : t("aus")}</b>
+          </button>
+          <button className={`toggle ${sound === "1" ? "on" : ""}`} aria-pressed={sound === "1"} onClick={() => { const n = sound === "1" ? "0" : "1"; setSound(n); if (n === "1") beep(); }}>
+            <Icon n={sound === "1" ? "volume" : "volumeOff"} s={18} /><span>{t("Ton")}</span><b>{sound === "1" ? t("an") : t("aus")}</b>
+          </button>
+        </div>
+
+        <div className="tile-row">
+          <button className="tile" onClick={() => nav("/meldung/neu")}><span className="tile-ic tile-ic-warn"><Icon n="violation" s={20} /></span>{t("Vorkommnis melden")}</button>
+          <button className="tile" onClick={() => nav(`/uebergabe/${shift.site_id}`)}><span className="tile-ic"><Icon n="notebook" s={20} /></span>{t("Schichtübergabe")}</button>
+        </div>
+        <button className="btn btn-danger-outline btn-lg btn-block" onClick={() => setConfirmEnd(true)}><Icon n="logout" s={18} />{t("Dienst abmelden")}</button>
         {msg && send !== "error" && <ErrorText error={msg} />}
       </main>
 
       {showAlarm && (
         <div className="alarm" role="alertdialog" aria-modal="true" aria-labelledby="alarm-t">
           <div className="alarm-top">
-            <div className="alarm-site">{siteLabel(shift.site_code)}</div>
-            <h2 id="alarm-t">⏰ {shift.interval_min ?? 15} Minuten sind um</h2>
-            <div className="alarm-label">Überfällig seit</div>
+            <div className="alarm-site"><Icon n="mapPin" s={16} />{site}</div>
+            <h2 id="alarm-t"><Icon n="siren" s={26} />{t("{n} Minuten sind um", { n: shift.interval_min ?? 15 })}</h2>
+            <div className="alarm-label">{t("Überfällig seit")}</div>
             <div className="alarm-digits">{hhmmss(now - due)}</div>
           </div>
-          <button className="alarm-btn" onClick={checkin} data-testid="alarm-checkin">✓<span>Ich bin in Ordnung</span></button>
+          <button className="alarm-btn" onClick={checkin} data-testid="alarm-checkin"><Icon n="check" s={64} /><span>{t("Ich bin in Ordnung")}</span></button>
           {send === "offline" && <OfflineBanner onRetry={checkin} />}
           <div className="alarm-foot">
-            <button className="alarm-link" onClick={() => nav("/meldung/neu")}>Vorkommnis melden</button>
-            <button className="alarm-link" onClick={() => setHiddenAlarmFor(due)}>Ausblenden</button>
+            <button className="alarm-link" onClick={() => nav("/meldung/neu")}>{t("Vorkommnis melden")}</button>
+            <button className="alarm-link" onClick={() => setHiddenAlarmFor(due)}>{t("Ausblenden")}</button>
           </div>
-          <p className="alarm-note">Bei akuter Gefahr: Notruf 112. Die App ersetzt keinen Notruf.</p>
+          <p className="alarm-note">{t("Bei akuter Gefahr: Notruf 112. Die App ersetzt keinen Notruf.")}</p>
         </div>
       )}
 
       {bigCheck && (
         <div className="success" role="status" onClick={() => setSuccess({ ...success!, at: -success!.at })}>
-          <div className="success-check">✓</div>
-          <div className="success-t">Bestätigt</div>
-          <div className="success-s">Nächste Meldung um {fTime(success!.next)} Uhr</div>
+          <div className="success-check"><Icon n="check" s={64} /></div>
+          <div className="success-t">{t("Bestätigt")}</div>
+          <div className="success-s">{t("Nächste Meldung um {t}", { t: fTime(success!.next) })}</div>
         </div>
       )}
 
       {confirmEnd && (
-        <Dialog title="Dienst abmelden?" onClose={() => setConfirmEnd(false)}
+        <Dialog title={t("Dienst abmelden?")} onClose={() => setConfirmEnd(false)}
           actions={<>
-            <button className="btn btn-secondary" onClick={() => setConfirmEnd(false)}>Abbrechen</button>
-            <button className="btn btn-danger" disabled={ending} onClick={endShift}>{ending ? "Wird gesendet…" : "Ja, Dienst beenden"}</button>
+            <button className="btn btn-secondary" onClick={() => setConfirmEnd(false)}>{t("Abbrechen")}</button>
+            <button className="btn btn-danger" disabled={ending} onClick={endShift}>{ending ? t("Wird gesendet…") : t("Ja, Dienst beenden")}</button>
           </>}>
-          <p>Objekt <strong>{siteLabel(shift.site_code)}</strong>, {shiftTypeLabel(shift.shift_type)}.</p>
-          <p>Ende wird mit der aktuellen Serverzeit gespeichert. Danach keine Meldefristen und Erinnerungen mehr.</p>
+          <p>{t("Objekt")} <strong>{site}</strong>, {shiftTypeLabel(shift.shift_type)}.</p>
+          <p>{t("Ende wird mit der aktuellen Serverzeit gespeichert. Danach keine Meldefristen und Erinnerungen mehr.")}</p>
         </Dialog>
       )}
     </div>
@@ -386,17 +414,19 @@ function ActiveShift({ shift, setShift, reload, nav, cfg, onLogout, stale, lastS
 }
 
 function OfflineBanner({ onRetry }: { onRetry: () => void }) {
+  useLang();
   return (
-    <div className="banner banner-red" role="alert">
-      <strong>Offline · Bestätigung nicht übermittelt</strong>
-      <span>Die Meldung zählt erst, wenn der Server sie erhält – mit der Uhrzeit des Eingangs.</span>
-      <button className="btn btn-secondary" onClick={onRetry}>Erneut senden</button>
+    <div className="alert alert-danger alert-col" role="alert">
+      <strong><Icon n="wifiOff" s={16} />{t("Offline · Bestätigung nicht übermittelt")}</strong>
+      <span>{t("Die Meldung zählt erst, wenn der Server sie erhält – mit der Uhrzeit des Eingangs.")}</span>
+      <button className="btn btn-secondary" onClick={onRetry}><Icon n="refresh" s={16} />{t("Erneut senden")}</button>
     </div>
   );
 }
 
-/** Große, verständliche Karte: Erinnerung nach 15 Minuten einschalten (oder erklären, warum es nicht geht). */
+/** Große, verständliche Karte: Erinnerung einschalten (oder erklären, warum es nicht geht). */
 function ReminderSetup({ push, cfg, onChange }: { push: PushState; cfg: Cfg; onChange: () => void }) {
+  useLang();
   const install = useInstall();
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -408,24 +438,24 @@ function ReminderSetup({ push, cfg, onChange }: { push: PushState; cfg: Cfg; onC
   let body: React.ReactNode;
   if (push.kind === "off" && cfg.vapid_public_key) {
     body = <>
-      <p>Handy meldet sich, wenn die Meldezeit abläuft – auch bei gesperrtem Display.</p>
-      <button className="btn btn-primary" disabled={busy} onClick={enable}>{busy ? "Wird eingerichtet…" : "🔔 Erinnerung einschalten"}</button>
+      <p>{t("Handy meldet sich, wenn die Meldezeit abläuft – auch bei gesperrtem Display.")}</p>
+      <button className="btn btn-primary btn-block" disabled={busy} onClick={enable}>{busy ? <span className="spin" /> : <Icon n="bell" s={18} />}{busy ? t("Wird eingerichtet…") : t("Erinnerung einschalten")}</button>
     </>;
   } else if (push.kind === "unsupported" && isIOS() && !isStandalone()) {
     body = <>
-      <p>Auf dem iPhone geht das nur mit der installierten App:</p>
-      <ol className="howto"><li>Unten auf <strong>Teilen</strong> <span aria-hidden>⬆︎</span> tippen</li><li><strong>„Zum Home-Bildschirm“</strong> wählen</li><li>Die App vom Home-Bildschirm öffnen und hier einschalten</li></ol>
+      <p>{t("Auf dem iPhone geht das nur mit der installierten App:")}</p>
+      <ol className="howto"><li>{t("Unten auf „Teilen“ tippen")}</li><li>{t("„Zum Home-Bildschirm“ wählen")}</li><li>{t("Die App vom Home-Bildschirm öffnen und hier einschalten")}</li></ol>
     </>;
   } else if (push.kind === "denied") {
-    body = <p>Benachrichtigungen sind für diese Seite blockiert. In den Browser-/Telefoneinstellungen für diese App erlauben, dann neu laden.</p>;
+    body = <p>{t("Benachrichtigungen sind für diese Seite blockiert. In den Browser-/Telefoneinstellungen für diese App erlauben, dann neu laden.")}</p>;
   } else {
-    body = <p>{push.text} Bis dahin: App geöffnet lassen, Ton an.</p>;
+    body = <p>{t(push.text)} {t("Bis dahin: App geöffnet lassen, Ton an.")}</p>;
   }
   return (
-    <section className="card reminder-card" aria-label="Erinnerung einrichten">
-      <h2>🔕 Erinnerung ist aus</h2>
+    <section className="card card-warn reminder" aria-label={t("Erinnerung einrichten")}>
+      <h2><span className="reminder-ic"><Icon n="bellOff" s={18} /></span>{t("Erinnerung ist aus")}</h2>
       {body}
-      {install.canPrompt && <button className="btn btn-secondary" onClick={install.prompt}>📲 App installieren</button>}
+      {install.canPrompt && <button className="btn btn-secondary btn-block" onClick={install.prompt}><Icon n="install" s={16} />{t("App installieren")}</button>}
       <ErrorText error={err} />
     </section>
   );

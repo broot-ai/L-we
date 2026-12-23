@@ -1,73 +1,62 @@
-// Zweisprachige Oberfläche (DE/EN). Quelltexte sind Deutsch; t() liefert die englische Fassung, wenn EN gewählt ist.
-// Hinweis: Fehlermeldungen vom Server bleiben Deutsch.
+// Mehrsprachige Oberfläche: Deutsch (Quelle), Русский, English.
+// t("Deutscher Text {x}", { x }) → Übersetzung der gewählten Sprache. Fehlt eine Übersetzung, erscheint der deutsche Text.
+// tr() übersetzt Texte, die vom Server kommen (Fehlermeldungen, Benachrichtigungen), auch mit Mustern.
 import { useEffect, useState } from "react";
+import { DICT, PATTERNS } from "./i18n-dict";
 
-export type Lang = "de" | "en";
-let lang: Lang = (() => { try { return (localStorage.getItem("ls_lang") as Lang) || "de"; } catch { return "de"; } })();
+export type Lang = "de" | "ru" | "en";
+export const LANGS: { code: Lang; label: string; short: string }[] = [
+  { code: "de", label: "Deutsch", short: "DE" },
+  { code: "ru", label: "Русский", short: "RU" },
+  { code: "en", label: "English", short: "EN" },
+];
+const IDX: Record<Lang, number> = { de: -1, ru: 0, en: 1 };
+
+const stored = (): Lang | null => { try { const v = localStorage.getItem("ls_lang"); return v === "de" || v === "ru" || v === "en" ? v : null; } catch { return null; } };
+const fromBrowser = (): Lang => { const l = (navigator.language || "de").slice(0, 2); return l === "ru" ? "ru" : l === "en" ? "en" : "de"; };
+let lang: Lang = stored() ?? fromBrowser();
+document.documentElement.lang = lang;
 const subs = new Set<() => void>();
+const changeHooks = new Set<(l: Lang) => void>();
+
 export const getLang = () => lang;
-export function setLang(l: Lang) { lang = l; try { localStorage.setItem("ls_lang", l); } catch { /* egal */ } document.documentElement.lang = l; subs.forEach((f) => f()); }
+export function setLang(l: Lang, persist = true) {
+  if (persist) try { localStorage.setItem("ls_lang", l); } catch { /* privat */ }
+  if (l === lang) { changeHooks.forEach((f) => f(l)); return; }
+  lang = l;
+  document.documentElement.lang = l;
+  subs.forEach((f) => f());
+  changeHooks.forEach((f) => f(l));
+}
+/** Standardsprache aus den Server-Einstellungen, solange der Nutzer selbst noch nichts gewählt hat. */
+export function applyDefaultLang(l: string | undefined) { if (!stored() && (l === "de" || l === "ru" || l === "en")) setLang(l, false); }
+export function onLangChange(f: (l: Lang) => void) { changeHooks.add(f); return () => { changeHooks.delete(f); }; }
 export function useLang() {
   const [, set] = useState(0);
   useEffect(() => { const f = () => set((x) => x + 1); subs.add(f); return () => { subs.delete(f); }; }, []);
   return lang;
 }
 
-const EN: Record<string, string> = {
-  // Navigation
-  "Dashboard": "Dashboard", "Live-Monitoring": "Live monitoring", "Verstöße": "Violations", "Verstoß": "Violation", "Schicht": "Shift", "Objekte": "Sites", "Mitarbeiter": "Employees",
-  "Schichten": "Shifts", "Analytics": "Analytics", "Administratoren": "Administrators", "Admin-Journal": "Admin activity log", "Sitzungen": "Sessions",
-  "Einstellungen": "Settings", "Benachrichtigungen": "Notifications", "Vorkommnisse": "Incidents", "Profil & Sicherheit": "Profile & security",
-  "Betrieb": "Operations", "Verwaltung": "Management", "System": "System", "Objekt-Raster": "Post grid",
-  // Allgemein
-  "Abmelden": "Log out", "Suchen…": "Search…", "Speichern": "Save", "Abbrechen": "Cancel", "Schließen": "Close", "Zurück": "Back", "Neu laden": "Reload",
-  "Wird geladen…": "Loading…", "Keine Einträge.": "No entries.", "Alle": "All", "Filter zurücksetzen": "Reset filters", "Export CSV": "Export CSV",
-  "Export Excel": "Export Excel", "Drucken / PDF": "Print / PDF", "Details": "Details", "Anlegen": "Create", "Bearbeiten": "Edit", "Löschen": "Delete",
-  "Status": "Status", "Name": "Name", "Telefon": "Phone", "Objekt": "Site", "Beginn": "Start", "Ende": "End", "Dauer": "Duration", "Typ": "Type",
-  "Grund": "Reason", "Kommentar": "Comment", "Zeit": "Time", "Aktion": "Action", "Quelle": "Source", "Von": "From", "Bis": "To", "Zeitraum": "Period",
-  "Heute": "Today", "7 Tage": "7 days", "30 Tage": "30 days", "90 Tage": "90 days", "Gesamt": "Total", "Ja": "Yes", "Nein": "No",
-  "Live verbunden": "Live connected", "Aktualisierung alle 15 s": "Refreshing every 15 s", "Mehr laden": "Load more", "Seite": "Page",
-  "Personal-Nr.": "Employee no.", "Vorname": "First name", "Nachname": "Last name", "Passwort": "Password", "Benutzername": "Username",
-  "Rolle": "Role", "Rechte": "Permissions", "Zuletzt aktiv": "Last active", "Registriert": "Registered", "Adresse": "Address", "Ort": "City",
-  "Beschreibung": "Description", "Ansprechpartner": "Contact person", "Kontakt-Telefon": "Contact phone", "Code": "Code",
-  // Status
-  "SAFE": "SAFE", "PENDING": "PENDING", "OVERDUE": "OVERDUE", "CRITICAL": "CRITICAL", "OFFLINE": "OFFLINE",
-  "Bestätigt": "Confirmed", "Bald fällig": "Due soon", "Überfällig": "Overdue", "Kritisch": "Critical", "Nicht im Dienst": "Off duty",
-  "aktiv": "active", "wartet auf Freigabe": "pending approval", "gesperrt": "suspended", "archiviert": "archived", "inaktiv": "inactive", "Wartung": "maintenance",
-  "Neu": "New", "In Prüfung": "Under review", "Angefochten": "Disputed", "Erledigt": "Resolved",
-  "Kontrollmeldung verpasst": "Missed check-in", "Verspätete Meldung": "Late check-in", "Unberechtigtes Schichtende": "Unauthorized end", "Ungültige Schicht": "Invalid shift", "Manuell erfasst": "Manual",
-  "abgeschlossen": "completed", "unterbrochen": "interrupted", "ungültig": "invalid", "läuft": "active",
-  // Dashboard
-  "Mitarbeiter gesamt": "Total employees", "Aktive Schichten": "Active shifts", "Aktive Objekte": "Active sites", "Bestätigt (SAFE)": "Confirmed (SAFE)",
-  "Bald fällig (PENDING)": "Due soon (PENDING)", "Überfällig (OVERDUE)": "Overdue", "Kritisch (CRITICAL)": "Critical", "Verstöße heute": "Violations today",
-  "Kritische Ereignisse": "Critical events", "Keine kritischen Ereignisse.": "No critical events.", "Letzte Verstöße": "Recent violations", "Im Dienst": "On duty",
-  "Warten auf Freigabe": "Awaiting approval", "Beendet heute": "Completed today", "Nächste Frist": "Next due", "Letzte Meldung": "Last check-in", "seit": "for",
-  "Quittieren": "Acknowledge", "Anrufen": "Call", "Kommentar / Übergabe": "Comment / hand over", "Schicht beenden": "End shift", "Profil": "Profile",
-  "Im Dienst (alle)": "On duty (all)", "Bestätigt ": "Confirmed ", "Alle Mitarbeiter": "All employees", "Beendet": "Completed",
-  "Cron-Prüfung": "Background check", "läuft nicht": "not running",
-  // Mitarbeiter
-  "Mitarbeiter anlegen": "Create employee", "Freigeben": "Approve", "Sperren": "Suspend", "Entsperren": "Restore", "Archivieren": "Archive",
-  "Passwort zurücksetzen": "Reset password", "Zugewiesene Objekte": "Assigned sites", "Zugewiesene Mitarbeiter": "Assigned employees", "Die zuverlässigsten Mitarbeiter": "Most reliable employees", "Die meisten Verstöße": "Most violations", "Niemand im Dienst.": "Nobody on duty.", "Niemand zugewiesen.": "Nobody assigned.", "Objekt zuweisen": "Assign site", "Entfernen": "Remove",
-  "Statistik": "Statistics", "Bestätigungen": "Confirmations", "Pünktlichkeit": "Punctuality", "Ø Verspätung": "Avg. delay", "Stunden": "Hours",
-  "Disponenten-Kommentare": "Dispatcher comments", "Verlauf": "History", "Übergeben an": "Hand over to", "Hinzufügen": "Add",
-  // Objekte / Schichten / Verstöße
-  "Objekt anlegen": "Create site", "Aktuell im Dienst": "Currently on duty", "Schicht anlegen": "Create shift", "Korrigieren": "Adjust",
-  "Ungültig markieren": "Mark invalid", "Korrekturen": "Adjustments", "Meldungen": "Check-ins", "Verstoß erfassen": "Record violation",
-  "Interne Notiz": "Internal note", "Status ändern": "Change status", "Frist": "Due", "Verspätung": "Delay", "Erkannt": "Detected",
-  // Admins / Journal / Sitzungen
-  "Administrator anlegen": "Create administrator", "Gerät": "Device", "Browser": "Browser", "IP": "IP", "Beendet durch": "Ended by",
-  "Sitzung beenden": "End session", "Nur aktive": "Active only", "Vorher": "Before", "Nachher": "After", "Administrator": "Administrator",
-  "Abgemeldet": "Logged out", "Zeitüberschreitung": "Timed out", "Erzwungen": "Forced", "Sicherheitsgründe": "Security revocation",
-  // Einstellungen
-  "Kontrollintervall (min)": "Check-in interval (min)", "Vorwarnung PENDING (min vor Frist)": "PENDING warning (min before due)",
-  "CRITICAL nach (min Überfälligkeit)": "CRITICAL after (min overdue)", "Auf laufende Schichten anwenden": "Apply to running shifts",
-  "Sicherung herunterladen": "Download backup", "Systemzustand": "System health", "Änderungsverlauf": "Change history",
-  // Profil
-  "Zwei-Faktor-Anmeldung": "Two-factor sign-in", "Einrichten": "Set up", "Aktivieren": "Enable", "Deaktivieren": "Disable", "Passwort ändern": "Change password",
-  "Sprache": "Language", "Alle als gelesen markieren": "Mark all as read", "Ungelesen": "Unread",
-  // Mitarbeiter-App
-  "Meine Statistik": "My statistics", "Meine Schichten": "My shifts", "Registrieren": "Register", "Anmelden": "Sign in", "Konto erstellen": "Create account",
-  "Telefonnummer oder Benutzername": "Phone or username", "Passwort wiederholen": "Repeat password",
-};
+const fill = (s: string, v?: Record<string, unknown>) => (v ? s.replace(/\{(\w+)\}/g, (_, k) => (v[k] === undefined || v[k] === null ? "" : String(v[k]))) : s);
 
-export function t(s: string): string { return lang === "en" ? EN[s] ?? s : s; }
+export function t(key: string, vars?: Record<string, unknown>): string {
+  const i = IDX[lang];
+  const hit = i >= 0 ? DICT[key]?.[i] : undefined;
+  return fill(hit ?? key, vars);
+}
+
+/** Text vom Server (deutsch) übersetzen: zuerst exakt, dann über Muster mit Platzhaltern. */
+export function tr(s: string | null | undefined): string {
+  if (!s) return "";
+  const i = IDX[lang];
+  if (i < 0) return s;
+  const exact = DICT[s]?.[i];
+  if (exact) return exact;
+  for (const [re, out] of PATTERNS) {
+    const m = s.match(re);
+    if (m) return out[i].replace(/\$(\d)/g, (_, n) => { const g = m[+n] ?? ""; return tr(g) || g; });
+  }
+  return s;
+}
+
+export const locale = () => (lang === "ru" ? "ru-RU" : lang === "en" ? "en-GB" : "de-DE");
