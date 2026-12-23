@@ -3,9 +3,9 @@
  * - Offline-Seite, wenn der Server nicht erreichbar ist
  * - Push ohne Inhalt: Text wird mit Sitzung von /api/push/pending geholt
  */
-const VERSION = "my04loin";
+const VERSION = "my06xa33";
 const CACHE = "prosafe-shell-" + VERSION;
-const SHELL = ["/offline.html", "/manifest.webmanifest", "/icons/icon-192.png", "/assets/main-av7nrj3a.js", "/assets/main-qyc0ad1k.css"];
+const SHELL = ["/offline.html", "/manifest.webmanifest", "/icons/icon-192.png", "/assets/main-ynnv37bx.js", "/assets/main-a0rbjc4m.css"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -49,7 +49,8 @@ async function show(n) {
   const opts = {
     body: n.body, icon: "/icons/icon-192.png", badge: "/icons/badge-96.png",
     tag: n.kind === "escalation" ? "prosafe-esc-" + n.id : "prosafe-due",   // Erinnerungen ersetzen sich gegenseitig
-    renotify: true, requireInteraction: isReminder(n.kind) || n.kind === "escalation",
+    // silent:false + renotify: every reminder rings again with the system notification sound (even when it replaces the previous one)
+    renotify: true, silent: false, requireInteraction: isReminder(n.kind) || n.kind === "escalation",
     vibrate: isReminder(n.kind) ? [500, 200, 500, 200, 500] : [200],
     data: { kind: n.kind },
   };
@@ -82,7 +83,7 @@ async function checkinFromNotification() {
     res = await fetch("/api/shift/checkin", { method: "POST", credentials: "include", headers: { "x-prosafe": "1", "content-type": "application/json" }, body: JSON.stringify({ request_id: id }) });
     data = await res.json().catch(() => ({}));
   } catch (_) {
-    return self.registration.showNotification(x.failT, { body: x.failB, tag: "prosafe-due", renotify: true, requireInteraction: true, icon: "/icons/icon-192.png", actions: [{ action: "checkin", title: x.retry }], data: { kind: "reminder" } });
+    return self.registration.showNotification(x.failT, { body: x.failB, tag: "prosafe-due", renotify: true, silent: false, requireInteraction: true, icon: "/icons/icon-192.png", actions: [{ action: "checkin", title: x.retry }], data: { kind: "reminder" } });
   }
   if (res.ok) {
     if (self.navigator.clearAppBadge) self.navigator.clearAppBadge().catch(() => {});

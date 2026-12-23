@@ -8,8 +8,8 @@ import * as A from "./lib/auth";
 import type { VapidKeys } from "./lib/push";
 import { sendPushToUser } from "./lib/push";
 import { adminRoutes } from "./adminRoutes";
-import { listInbox, markRead } from "./lib/inbox";
-import { allowedSites, employeeStats, objLabel } from "./lib/lion";
+import { listInbox, markRead, notifyAdmins } from "./lib/inbox";
+import { allowedSites, employeeStats, objLabel, selectableSites, selfAssignSites } from "./lib/lion";
 import { newTotpSecret, otpauthUri, verifyTotp } from "./lib/totp";
 import { audit, type ReqCtx } from "./lib/audit";
 import { isSuper, hasPerm } from "./lib/perms";
@@ -78,6 +78,11 @@ export function createApp(db: DB, clock: Clock, cfg: AppConfig) {
       const b = await body(req);
       const r = await A.login(db, clock, b.username ?? b.login, b.password, b.totp, ctx);
       return json({ user: r.user }, 200, { "set-cookie": A.cookieHeader(r.token, cfg.secureCookies) });
+    }
+    // objects a new worker can pick in the registration form (names only; only while self-registration is open)
+    if (p === "/api/auth/register/sites" && m === "GET") {
+      if (getSettings(db).self_registration === "0") throw forbidden("Selbstregistrierung ist deaktiviert.");
+      return json({ sites: selectableSites(db) });
     }
     if (p === "/api/auth/register" && m === "POST") {
       const b = await body(req);
@@ -202,6 +207,17 @@ export function createApp(db: DB, clock: Clock, cfg: AppConfig) {
 
     // ─── Mitarbeiter ───
     if (p === "/api/sites" && m === "GET") return json({ sites: user.role === "guard" ? allowedSites(db, user.id) : S.listSites(db) });
+    // worker without any object picks his own (start screen); assignments by the Leitstelle are never overwritten
+    if (p === "/api/sites/choices" && m === "GET") {
+      if (user.role !== "guard") throw forbidden();
+      return json({ sites: selectableSites(db) });
+    }
+    if (p === "/api/me/sites" && m === "POST") {
+      if (user.role !== "guard") throw forbidden();
+      const objects = selfAssignSites(db, clock.now(), user.id, (await body(req)).site_ids);
+      notifyAdmins(db, clock.now(), "employees.edit", { category: "employee", priority: "info", title: "Objekte gewählt", body: `${user.display_name} hat sich Objekte gewählt: ${objects.join(", ")}.`, entity_type: "employee", entity_id: String(user.id) });
+      return json({ sites: allowedSites(db, user.id) });
+    }
     if (p === "/api/shift/current" && m === "GET") return json({ shift: S.getActiveShift(db, clock, user.id), last_contact: S.lastContact(db, user.id), server_time: clock.now() });
     if (p === "/api/shift/start" && m === "POST") {
       const b = await body(req); return json({ shift: S.startShift(db, clock, user, Number(b.site_id), b.shift_type, { name: b.worker_name, phone: b.worker_phone }), server_time: clock.now() });

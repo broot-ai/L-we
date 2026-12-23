@@ -32,15 +32,20 @@ const shot = (p, n) => p.screenshot({ path: `/tmp/lsshots/${n}.png`, fullPage: f
 const adv = (p, min) => p.evaluate(async (m) => fetch("/api/test/advance", { method: "POST", headers: { "x-prosafe": "1", "content-type": "application/json" }, body: JSON.stringify({ ms: m * 60000 }) }), min);
 
 // 1) Registrierung zweier Mitarbeiter
-const regs = [["Lena", "Krause", "0151 11122233"], ["Tom", "Weber", "0170 4445566"], ["Mira", "Schulz", "0160 7778899"]];
+const regs = [["Lena", "Krause", "0151 11122233", ["HAUS-1"]], ["Tom", "Weber", "0170 4445566", ["HAUS-2", "EINGANG-1"]], ["Mira", "Schulz", "0160 7778899", ["STREIFE-1"]]];
 const guards = [];
-for (const [f, l, ph] of regs) {
+for (const [f, l, ph, own] of regs) {
   const g = await mk(390, 844, true);
   await g.goto(B + "/");
   await g.getByRole("button", { name: /Mitarbeiter/ }).click();
   await g.getByRole("button", { name: "Konto erstellen" }).click();
   await g.getByLabel("Vorname").fill(f); await g.getByLabel("Nachname").fill(l); await g.getByLabel("Telefon").fill(ph);
   await g.locator('input[autocomplete="new-password"]').first().fill("Sicher-12345"); await g.getByLabel("Passwort wiederholen").fill("Sicher-12345");
+  // without an object the form refuses
+  await g.getByRole("button", { name: "Registrieren" }).click();
+  await g.getByText("Bitte mindestens ein Objekt wählen.").waitFor();
+  if (!guards.length) await shot(g, "m00-register-sites");
+  for (const code of own) await g.locator(`.reg-sites [data-code="${code}"]`).click();
   await g.getByRole("button", { name: "Registrieren" }).click();
   await g.getByText("Registrierung eingegangen").waitFor();
   guards.push(g);
@@ -61,7 +66,8 @@ await shot(a, "a01-dashboard-empty");
 await a.goto(B + "/#/ls/employees?status=pending");
 await a.getByText("Lena Krause").waitFor();
 await shot(a, "a02-employees-pending");
-const plan = { "Lena Krause": ["Haus 1"], "Tom Weber": ["Haus 2", "Eingang 1"], "Mira Schulz": ["Streife 1"] };
+// own choice from registration is already assigned; the Leitstelle adds one more each
+const plan = { "Lena Krause": ["Haus 5"], "Tom Weber": ["Haus 6"], "Mira Schulz": ["Streife 2"] };
 for (const [name, objs] of Object.entries(plan)) {
   await a.goto(B + "/#/ls/employees?status=pending");
   await a.getByText(name).click();

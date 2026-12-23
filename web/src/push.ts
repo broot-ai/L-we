@@ -51,6 +51,6 @@ export async function localNotify(title: string, body: string) {
   try {
     if (!("Notification" in window) || Notification.permission !== "granted") return;
     const reg = await navigator.serviceWorker.getRegistration();
-    if (reg) await reg.showNotification(title, { body, tag: "prosafe-due", requireInteraction: true } as NotificationOptions);
+    if (reg) await reg.showNotification(title, { body, tag: "prosafe-due", renotify: true, silent: false, requireInteraction: true, vibrate: [500, 200, 500, 200, 500], icon: "/icons/icon-192.png" } as NotificationOptions);
   } catch { /* egal */ }
 }

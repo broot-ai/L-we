@@ -84,6 +84,18 @@ export function useData<T = any>(path: string | null, deps: unknown[] = []) {
   return { data, err, loading, reload: load, setData };
 }
 
+/** Ref callback for dropdowns/popovers: after opening, nudge the menu sideways so it never leaves the screen. */
+export function fitMenu(el: HTMLElement | null) {
+  if (!el) return;
+  el.style.transform = "";
+  const r = el.getBoundingClientRect(), pad = 8, W = document.documentElement.clientWidth;
+  let dx = 0;
+  if (r.right > W - pad) dx = W - pad - r.right;
+  if (r.left + dx < pad) dx = pad - r.left;
+  if (dx) el.style.transform = `translateX(${Math.round(dx)}px)`;
+  if (r.width > W - 2 * pad) el.style.maxWidth = `${W - 2 * pad}px`;
+}
+
 // Double-click guard for every action: the button that triggered act() is disabled (with spinner) until the
 // server answers; a second act() from the same button while it is busy is ignored.
 let lastPressed: { el: HTMLButtonElement; at: number } | null = null;
@@ -292,7 +304,7 @@ export function ExportButtons({ kind, query, perms }: { kind: string; query: Rec
   return (
     <div className="dd">
       <button className="btn btn-secondary" onClick={() => setOpen(!open)} aria-expanded={open}><Icon n="download" s={16} />{t("Export")}<Icon n="chevronDown" s={14} /></button>
-      {open && <><div className="pop-ov" onClick={() => setOpen(false)} /><div className="dd-menu">
+      {open && <><div className="pop-ov" onClick={() => setOpen(false)} /><div className="dd-menu" ref={fitMenu}>
         <button onClick={() => { setOpen(false); download(`/api/admin/export/${kind}${qs({ ...query, format: "xlsx" })}`); }}><Icon n="fileText" s={16} /><span><b>Excel (.xlsx)</b><small>{t("Tabelle mit allen Spalten")}</small></span></button>
         <button onClick={() => { setOpen(false); download(`/api/admin/export/${kind}${qs({ ...query, format: "csv" })}`); }}><Icon n="fileText" s={16} /><span><b>CSV</b><small>{t("Für Excel, Numbers, Google Sheets")}</small></span></button>
         <button onClick={() => { setOpen(false); setTimeout(() => print(), 50); }}><Icon n="printer" s={16} /><span><b>{t("Drucken / PDF")}</b><small>{t("Aktuelle Ansicht")}</small></span></button>

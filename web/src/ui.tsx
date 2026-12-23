@@ -130,12 +130,42 @@ export function LangSwitch({ compact }: { compact?: boolean }) {
 }
 
 /** Kurzer Signalton (nur möglich, wenn die App offen ist). */
-export function beep() {
+// ── Sound ──
+// One shared AudioContext, unlocked by the first tap (iOS/Safari only allow audio that a gesture started once).
+let audio: AudioContext | null = null;
+function audioCtx(): AudioContext | null {
   try {
-    const Ctx = (window as any).AudioContext || (window as any).webkitAudioContext;
-    const ctx = new Ctx(); const o = ctx.createOscillator(); const g = ctx.createGain();
-    o.frequency.value = 880; o.connect(g); g.connect(ctx.destination);
-    g.gain.setValueAtTime(0.25, ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.6);
-    o.start(); o.stop(ctx.currentTime + 0.6);
+    if (!audio) { const C = (window as any).AudioContext || (window as any).webkitAudioContext; if (!C) return null; audio = new C(); }
+    if (audio!.state === "suspended") audio!.resume().catch(() => {});
+    return audio;
+  } catch { return null; }
+}
+if (typeof window !== "undefined") {
+  const unlock = () => {
+    const c = audioCtx(); if (!c) return;
+    // a silent blip inside the gesture unlocks playback for later alarms
+    const o = c.createOscillator(), g = c.createGain(); g.gain.value = 0.0001; o.connect(g); g.connect(c.destination); o.start(); o.stop(c.currentTime + 0.02);
+    removeEventListener("pointerdown", unlock, true); removeEventListener("keydown", unlock, true);
+  };
+  addEventListener("pointerdown", unlock, true); addEventListener("keydown", unlock, true);
+}
+function tones(seq: [freq: number, start: number, dur: number][], vol: number, type: OscillatorType) {
+  const c = audioCtx(); if (!c) return;
+  const t0 = c.currentTime + 0.02;
+  for (const [f, s, d] of seq) {
+    const o = c.createOscillator(), g = c.createGain();
+    o.type = type; o.frequency.value = f; o.connect(g); g.connect(c.destination);
+    g.gain.setValueAtTime(0.0001, t0 + s); g.gain.exponentialRampToValueAtTime(vol, t0 + s + 0.02);
+    g.gain.setValueAtTime(vol, t0 + s + d - 0.05); g.gain.exponentialRampToValueAtTime(0.0001, t0 + s + d);
+    o.start(t0 + s); o.stop(t0 + s + d + 0.02);
+  }
+}
+/** "alarm": check-in due / overdue – three rising tones, twice, clearly audible. "soft": 1-minute heads-up. */
+export function beep(kind: "alarm" | "soft" = "alarm") {
+  try {
+    if (kind === "soft") return tones([[660, 0, 0.18], [880, 0.22, 0.28]], 0.35, "sine");
+    const r: [number, number, number][] = [];
+    for (const k of [0, 0.85]) r.push([880, k, 0.2], [1175, k + 0.24, 0.2], [1568, k + 0.48, 0.3]);
+    tones(r, 0.6, "square");
   } catch { /* kein Audio */ }
 }

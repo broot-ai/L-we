@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { getLang, setLang, LANGS, t, useLang } from "../i18n";
 import { Icon } from "../icons";
-import { Ctx, onRealtime, startRealtime, stopRealtime, useData, useLiveTick, useRealtimeState, Loading, Avatar } from "./common";
+import { Ctx, onRealtime, startRealtime, stopRealtime, useData, useLiveTick, useRealtimeState, Loading, Avatar, fitMenu } from "./common";
 import { Dashboard, Live } from "./live";
 import { Employees, EmployeeDetail, Admins } from "./people";
 import { Objects, ObjectDetail, Shifts, ShiftDetail, Violations, ViolationDetail, Incidents } from "./ops";
@@ -38,7 +38,7 @@ export function LeitstelleShell({ user, path, nav, onLogout, onChangePw, totpReq
   const [menu, setMenu] = useState(false);
   const [bell, setBell] = useState(false);
   const [cmd, setCmd] = useState(false);
-  const [collapsed, setCollapsed] = usePref("ls_side", "0");
+  const [collapsed, setCollapsed] = usePref("ls_side_v2", "0");
   const rt = useRealtimeState();
   const pushToast = (s: string, tone = "ok") => { const id = Date.now() + Math.random(); setToasts((x) => [...x.slice(-3), { id, s, tone }]); setTimeout(() => setToasts((x) => x.filter((y) => y.id !== id)), tone === "err" ? 7000 : 4500); };
   useEffect(() => { if (totpRequired) return; startRealtime(); return () => stopRealtime(); }, [totpRequired]);
@@ -158,7 +158,7 @@ function LangMenu() {
   return (
     <div className="pop-wrap">
       <button className="lang-btn" onClick={() => setOpen(!open)} aria-label={t("Sprache")} aria-expanded={open}><Icon n="globe" s={16} />{cur.short}</button>
-      {open && <><div className="pop-ov" onClick={() => setOpen(false)} /><div className="dd-menu dd-right">
+      {open && <><div className="pop-ov" onClick={() => setOpen(false)} /><div className="dd-menu dd-right" ref={fitMenu}>
         {LANGS.map((l) => <button key={l.code} className={l.code === cur.code ? "on" : ""} onClick={() => { setLang(l.code); setOpen(false); }}><b className="lang-code">{l.short}</b><span><b>{l.label}</b></span>{l.code === cur.code && <Icon n="check" s={15} />}</button>)}
       </div></>}
     </div>
@@ -173,7 +173,7 @@ function ProfileMenu({ ctx, name, onLogout }: { ctx: Ctx; name: string; onLogout
   return (
     <div className="pop-wrap">
       <button className="me-btn" onClick={() => setOpen(!open)} aria-expanded={open}><Avatar name={name} size="sm" tone={me.admin_role === "super_admin" ? "gold" : undefined} /><span className="me-n"><b>{name}</b><small>{t(me.role_label ?? "")}</small></span><Icon n="chevronDown" s={14} /></button>
-      {open && <><div className="pop-ov" onClick={() => setOpen(false)} /><div className="dd-menu dd-right">
+      {open && <><div className="pop-ov" onClick={() => setOpen(false)} /><div className="dd-menu dd-right" ref={fitMenu}>
         <div className="dd-head"><Avatar name={name} tone={me.admin_role === "super_admin" ? "gold" : undefined} /><span><b>{name}</b><small className="mono">{me.username}</small></span></div>
         <a href="#/ls/profile" onClick={() => setOpen(false)}><Icon n="user" s={16} /><span><b>{t("Profil & Sicherheit")}</b></span></a>
         <a href="#/ls/notifications" onClick={() => setOpen(false)}><Icon n="bell" s={16} /><span><b>{t("Benachrichtigungen")}</b></span></a>

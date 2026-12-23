@@ -9,6 +9,7 @@ import { MyStats, MyInbox, Pending } from "./screens/me";
 import { t, tr, useLang, applyDefaultLang, onLangChange } from "./i18n";
 import { Icon } from "./icons";
 import { SITE_CODES, groupSites, siteLabel, gridCols, isGeneralSite } from "../../server/lib/sites";
+import { SitePicker, type PickSite } from "./SitePicker";
 import "./app.css";
 
 export type Nav = (path: string) => void;
@@ -237,14 +238,17 @@ function Register({ onBack, onDone }: { onBack: () => void; onDone: (u: any) => 
   useLang();
   const [v, setV] = useState({ first_name: "", last_name: "", phone: "", password: "", password_confirm: "" });
   const [err, setErr] = useState<string | null>(null); const [busy, setBusy] = useState(false);
+  const [sites, setSites] = useState<PickSite[] | null>(null); const [siteIds, setSiteIds] = useState<number[]>([]);
+  useEffect(() => { api("GET", "/api/auth/register/sites").then((r) => setSites(r.sites)).catch((e) => { setSites([]); setErr((e as Error).message); }); }, []);
   const set = (k: string) => (e: any) => setV({ ...v, [k]: e.target.value });
   const strength = (() => { const s = v.password; let n = 0; if (s.length >= 10) n++; if (/[A-Za-zÄÖÜäöüßА-Яа-я]/.test(s) && /\d/.test(s)) n++; if (/[^A-Za-z0-9]/.test(s) || s.length >= 14) n++; return n; })();
   const submit = async (e: React.FormEvent) => {
     e.preventDefault(); setErr(null);
     if (v.password !== v.password_confirm) return setErr(t("Passwörter stimmen nicht überein."));
+    if (!siteIds.length) { setErr(t("Bitte mindestens ein Objekt wählen.")); document.querySelector(".reg-sites")?.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
     setBusy(true);
     try {
-      await api("POST", "/api/auth/register", v);
+      await api("POST", "/api/auth/register", { ...v, site_ids: siteIds });
       const r = await api("POST", "/api/auth/login", { login: v.phone, password: v.password });
       onDone(r.user);
     } catch (e) { setErr(e instanceof OfflineErr ? t("Offline – bitte später erneut versuchen.") : (e as Error).message); }
@@ -261,6 +265,9 @@ function Register({ onBack, onDone }: { onBack: () => void; onDone: (u: any) => 
           <label className="field"><span>{t("Nachname")}</span><input className="input" autoComplete="family-name" value={v.last_name} onChange={set("last_name")} required /></label>
         </div>
         <label className="field"><span>{t("Telefon")}</span><div className="input-ic"><Icon n="phone" s={17} /><input className="input" type="tel" inputMode="tel" autoComplete="tel" placeholder="0151 23456789" value={v.phone} onChange={set("phone")} required /></div></label>
+        <div className="field reg-sites"><span>{t("Ihre Objekte")}</span><small className="hint">{t("Wo arbeiten Sie? Die Leitstelle kann die Auswahl später anpassen.")}</small>
+          <SitePicker sites={sites ?? []} loading={!sites} value={siteIds} onChange={(ids) => { setSiteIds(ids); setErr(null); }} />
+        </div>
         <label className="field"><span>{t("Passwort")}</span><input className="input" type="password" autoComplete="new-password" value={v.password} onChange={set("password")} required minLength={10} />
           <div className={`pw-meter pw-${strength}`}><i /><i /><i /></div><small className="hint">{t("Mindestens 10 Zeichen, Buchstaben und Ziffern.")}</small></label>
         <label className="field"><span>{t("Passwort wiederholen")}</span><input className="input" type="password" autoComplete="new-password" value={v.password_confirm} onChange={set("password_confirm")} required /></label>

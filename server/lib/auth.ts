@@ -8,6 +8,7 @@ import { ApiError, bad, conflict } from "./errors";
 import { audit, type ReqCtx } from "./audit";
 import { verifyTotp } from "./totp";
 import { notifyAdmins } from "./inbox";
+import { selfAssignSites, validateSiteIds } from "./lion";
 
 export const COOKIE = "ps_session";
 
@@ -130,7 +131,7 @@ export function checkPasswordStrength(pw: string) {
 }
 
 /** Selbstregistrierung eines Mitarbeiters → Status „pending“, bis die Leitstelle freigibt. */
-export async function register(db: DB, clock: Clock, input: { first_name: string; last_name: string; phone: string; password: string; password_confirm: string }, ctx: ReqCtx) {
+export async function register(db: DB, clock: Clock, input: { first_name: string; last_name: string; phone: string; password: string; password_confirm: string; site_ids?: unknown }, ctx: ReqCtx) {
   const now = clock.now();
   if (getSettings(db).self_registration === "0") throw new ApiError(403, "registration_closed", "Selbstregistrierung ist deaktiviert. Bitte an die Leitstelle wenden.");
   const first = String(input.first_name ?? "").trim().replace(/\s+/g, " "), last = String(input.last_name ?? "").trim().replace(/\s+/g, " ");
@@ -141,12 +142,14 @@ export async function register(db: DB, clock: Clock, input: { first_name: string
   checkPasswordStrength(input.password);
   if (input.password !== input.password_confirm) throw bad("password_confirm", "Passwörter stimmen nicht überein.");
   if (db.query("SELECT 1 FROM users WHERE phone = ?").get(phone)) throw conflict("phone_taken", "Diese Telefonnummer ist bereits registriert.");
+  validateSiteIds(db, input.site_ids);
   const username = "m" + phone.replace(/\D/g, "");
   const r = db.query(`INSERT INTO users (username, display_name, password_hash, role, active, must_change_pw, created_at, uid, first_name, last_name, phone, status, source, updated_at)
                       VALUES (?,?,?,'guard',1,0,?,?,?,?,?,'pending','self',?)`)
     .run(username, `${first} ${last}`, await hashPassword(input.password), now, crypto.randomUUID(), first, last, phone, now);
   const id = Number(r.lastInsertRowid);
-  notifyAdmins(db, now, "employees.edit", { category: "employee", priority: "warning", title: "Neue Registrierung", body: `${first} ${last} (${phone}) wartet auf Freigabe.`, entity_type: "employee", entity_id: String(id), dedupe_key: `reg-${id}` });
+  const objects = selfAssignSites(db, now, id, input.site_ids);
+  notifyAdmins(db, now, "employees.edit", { category: "employee", priority: "warning", title: "Neue Registrierung", body: `${first} ${last} (${phone}) wartet auf Freigabe. Objekte: ${objects.join(", ")}.`, entity_type: "employee", entity_id: String(id), dedupe_key: `reg-${id}` });
   return { id, employee_no: employeeNo(id) };
 }
 

@@ -344,6 +344,33 @@ export function allowedSites(db: DB, userId: number) {
                    WHERE a.user_id = ? AND a.unassigned_at IS NULL AND si.status = 'active' ORDER BY si.code`).all(userId) as any[];
 }
 
+/** Objects a worker may pick himself (registration / first choice): all active sites. */
+export function selectableSites(db: DB) {
+  return db.query("SELECT id, code, name FROM sites WHERE status = 'active' ORDER BY code").all() as any[];
+}
+
+/**
+ * Worker picks his own objects – at registration or, if he has none yet, on the start screen.
+ * Never replaces assignments made by the Leitstelle (only allowed while he has none).
+ */
+/** Checks a site choice before anything is written (registration must not leave a half-created account). */
+export function validateSiteIds(db: DB, ids: unknown): number[] {
+  const list = Array.isArray(ids) ? [...new Set(ids.map(Number).filter((n) => Number.isInteger(n) && n > 0))] : [];
+  if (!list.length) throw bad("site_ids", "Bitte mindestens ein Objekt wählen.");
+  if (list.length > 30) throw bad("site_ids", "Zu viele Objekte gewählt.");
+  const valid = new Set(selectableSites(db).map((s) => s.id));
+  if (list.some((id) => !valid.has(id))) throw bad("site_ids", "Unbekanntes oder inaktives Objekt.");
+  return list;
+}
+
+export function selfAssignSites(db: DB, now: number, userId: number, ids: unknown) {
+  const list = validateSiteIds(db, ids);
+  const has = (db.query("SELECT COUNT(*) n FROM employee_object_assignments WHERE user_id = ? AND unassigned_at IS NULL").get(userId) as any).n;
+  if (has) throw conflict("already_assigned", "Ihre Objekte wurden bereits festgelegt. Änderungen nur über die Leitstelle.");
+  for (const id of list) db.query("INSERT OR IGNORE INTO employee_object_assignments (user_id, site_id, assigned_at, assigned_by) VALUES (?,?,?,?)").run(userId, id, now, userId);
+  return (db.query(`SELECT si.name FROM employee_object_assignments a JOIN sites si ON si.id = a.site_id WHERE a.user_id = ? AND a.unassigned_at IS NULL ORDER BY si.code`).all(userId) as any[]).map((r) => r.name);
+}
+
 export function addDispatcherComment(db: DB, clock: Clock, admin: User, userId: number, input: { body: string; shift_id?: number; handed_to?: number }, ctx: ReqCtx) {
   const now = clock.now();
   const b = String(input.body ?? "").trim();

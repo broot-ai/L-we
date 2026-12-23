@@ -785,7 +785,20 @@ export const DICT: Record<string, [string, string]> = {"+{m} min":["+{m} мин"
 "Gemeinsames Leitstellen-Konto: Das Passwort ist fest und kann nicht geändert werden.":["Общий аккаунт диспетчерской: пароль фиксирован и не может быть изменён.","Shared control-room account: the password is fixed and cannot be changed."],
 "Das Passwort des gemeinsamen Leitstellen-Kontos ist fest und kann nicht geändert werden.":["Пароль общего аккаунта диспетчерской фиксирован и не может быть изменён.","The shared control-room account's password is fixed and cannot be changed."],
 "Das gemeinsame Leitstellen-Konto kann nicht gesperrt oder herabgestuft werden.":["Общий аккаунт диспетчерской нельзя заблокировать или понизить.","The shared control-room account cannot be blocked or downgraded."],
-"Gemeinsames Leitstellen-Konto: 2FA ist hier nicht möglich, sonst könnten sich die anderen nicht mehr anmelden.":["Общий аккаунт диспетчерской: 2FA недоступна, иначе остальные не смогут войти.","Shared control-room account: 2FA is not possible, otherwise the others could no longer sign in."]};
+"Gemeinsames Leitstellen-Konto: 2FA ist hier nicht möglich, sonst könnten sich die anderen nicht mehr anmelden.":["Общий аккаунт диспетчерской: 2FA недоступна, иначе остальные не смогут войти.","Shared control-room account: 2FA is not possible, otherwise the others could no longer sign in."],
+"Ihre Objekte":["Ваши объекты","Your objects"],
+"Wo arbeiten Sie? Die Leitstelle kann die Auswahl später anpassen.":["Где вы работаете? Диспетчерская сможет потом изменить выбор.","Where do you work? The control room can adjust this later."],
+"Bitte mindestens ein Objekt wählen.":["Выберите хотя бы один объект.","Please choose at least one object."],
+"{n} Objekt(e) gewählt":["Выбрано объектов: {n}","{n} object(s) selected"],
+"Mehrere Objekte möglich.":["Можно выбрать несколько объектов.","You can choose several objects."],
+"Keine":["Снять","None"],
+"Wählen Sie die Objekte, an denen Sie arbeiten.":["Выберите объекты, на которых вы работаете.","Choose the objects you work at."],
+"Objekte übernehmen":["Сохранить объекты","Save objects"],
+"Zu viele Objekte gewählt.":["Выбрано слишком много объектов.","Too many objects selected."],
+"Unbekanntes oder inaktives Objekt.":["Неизвестный или неактивный объект.","Unknown or inactive object."],
+"Ihre Objekte wurden bereits festgelegt. Änderungen nur über die Leitstelle.":["Ваши объекты уже назначены. Изменить их может только диспетчерская.","Your objects are already set. Changes only via the control room."],
+"Selbstregistrierung ist deaktiviert.":["Самостоятельная регистрация отключена.","Self-registration is disabled."],
+"Objekte gewählt":["Выбраны объекты","Objects chosen"]};
 export const PATTERNS: [RegExp, [string, string]][] = [
   [/^(Haus|Eingang|Ausgang|Streife) (\d+)$/, ["$1 $2", "$1 $2"]],
   [/^(Haus|Eingang|Ausgang|Streife) allgemein$/, ["$1 (общий)", "$1 (general)"]],
@@ -814,4 +827,6 @@ export const PATTERNS: [RegExp, [string, string]][] = [
   [/^Meldung nachträglich eingegangen: (\d+) s verspätet$/, ["Отметка поступила позже: опоздание $1 с", "Check-in received late: $1 s"]],
   [/^Sitzung von Benutzer (\d+) beendet$/, ["Сессия пользователя $1 завершена", "Session of user $1 ended"]],
   [/^Telefon: (.+)$/, ["Телефон: $1", "Phone: $1"]],
+  [/^(.+) \((.+)\) wartet auf Freigabe\. Objekte: (.+)\.$/, ["$1 ($2) ждёт одобрения. Объекты: $3.", "$1 ($2) is waiting for approval. Objects: $3."]],
+  [/^(.+) hat sich Objekte gewählt: (.+)\.$/, ["$1 выбрал(а) объекты: $2.", "$1 chose objects: $2."]],
 ];

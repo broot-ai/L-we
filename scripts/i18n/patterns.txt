@@ -26,3 +26,5 @@
 ^Meldung nachträglich eingegangen: (\d+) s verspätet$ ‖ Отметка поступила позже: опоздание $1 с ‖ Check-in received late: $1 s
 ^Sitzung von Benutzer (\d+) beendet$ ‖ Сессия пользователя $1 завершена ‖ Session of user $1 ended
 ^Telefon: (.+)$ ‖ Телефон: $1 ‖ Phone: $1
+^(.+) \((.+)\) wartet auf Freigabe\. Objekte: (.+)\.$ ‖ $1 ($2) ждёт одобрения. Объекты: $3. ‖ $1 ($2) is waiting for approval. Objects: $3.
+^(.+) hat sich Objekte gewählt: (.+)\.$ ‖ $1 выбрал(а) объекты: $2. ‖ $1 chose objects: $2.

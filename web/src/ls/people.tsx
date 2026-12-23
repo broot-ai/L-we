@@ -3,7 +3,7 @@ import { useState } from "react";
 import { api } from "../api";
 import { t, tr, useLang } from "../i18n";
 import { Icon } from "../icons";
-import { act, Ctx, E_STATUS, Empty, Err, ExportButtons, F, fD, fDT, fDTs, fDur, fMin, fT, Loading, Modal, Page, Panel, pct, qs, ReasonModal, S_STATUS, Table, Tag, useData, useLiveTick, V_STATUS, V_TYPE, LiveBadge, liveStatusAt, useNow, Person, Avatar, SearchInput, siteName } from "./common";
+import { act, Ctx, E_STATUS, Empty, Err, ExportButtons, F, fD, fDT, fDTs, fDur, fMin, fT, Loading, Modal, Page, Panel, pct, qs, ReasonModal, S_STATUS, Table, Tag, useData, useLiveTick, V_STATUS, V_TYPE, LiveBadge, liveStatusAt, useNow, Person, Avatar, SearchInput, siteName, fitMenu } from "./common";
 import { LiveActions } from "./live";
 
 export { siteName };
@@ -171,7 +171,7 @@ export function MoreMenu({ items }: { items: (false | null | undefined | "" | [s
   return (
     <div className="dd">
       <button className="btn btn-secondary btn-icon" aria-label={t("Weitere Aktionen")} aria-expanded={open} onClick={() => setOpen(!open)}><Icon n="moreH" s={18} /></button>
-      {open && <><div className="pop-ov" onClick={() => setOpen(false)} /><div className="dd-menu dd-right">
+      {open && <><div className="pop-ov" onClick={() => setOpen(false)} /><div className="dd-menu dd-right" ref={fitMenu}>
         {list.map(([ic, l, fn, tone]) => <button key={l} className={tone === "danger" ? "dd-danger" : ""} onClick={() => { setOpen(false); fn(); }}><Icon n={ic} s={16} /><span><b>{t(l)}</b></span></button>)}
       </div></>}
     </div>

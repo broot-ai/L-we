@@ -20,7 +20,13 @@ describe("Registrierung und Freigabe", () => {
   test("Selbstregistrierung → wartet auf Freigabe → Leitstelle gibt frei → Dienst möglich", async () => {
     const { client, site } = await setup();
     const c = client("x");
-    const reg = await c.call("POST", "/api/auth/register", { first_name: "Lena", last_name: "Krause", phone: "0151 99887766", password: "Sicher-12345", password_confirm: "Sicher-12345" });
+    const R = { first_name: "Lena", last_name: "Krause", phone: "0151 99887766", password: "Sicher-12345", password_confirm: "Sicher-12345" };
+    // object choice: offered publicly, required, validated before the account is written
+    const choices = (await c.call("GET", "/api/auth/register/sites")).data.sites;
+    expect(choices.some((s: any) => s.code === "HAUS-1")).toBe(true);
+    expect((await c.call("POST", "/api/auth/register", R)).data.error).toBe("site_ids");
+    expect((await c.call("POST", "/api/auth/register", { ...R, site_ids: [999999] })).status).toBe(400);
+    const reg = await c.call("POST", "/api/auth/register", { ...R, site_ids: [site("HAUS-1"), site("HAUS-2")] });
     expect(reg.status).toBe(201);
     expect(reg.data.employee_no).toMatch(/^LS-\d{4}$/);
     // gleiche Nummer zweimal → abgelehnt
@@ -37,12 +43,28 @@ describe("Registrierung und Freigabe", () => {
     const pend = (await admin.call("GET", "/api/admin/employees?status=pending")).data.employees;
     expect(pend.length).toBe(1);
     expect((await admin.call("POST", `/api/admin/employees/${reg.data.id}/approve`, {})).status).toBe(200);
-    expect((await admin.call("POST", `/api/admin/employees/${reg.data.id}/assign`, { site_id: site("HAUS-1") })).status).toBe(200);
+    expect(inbox.rows.find((r: any) => r.title === "Neue Registrierung").body).toContain("Objekte:");
+    // own choice is already assigned – the worker sees exactly his objects
+    expect((await lena.call("GET", "/api/sites")).data.sites.map((s: any) => s.code).sort()).toEqual(["HAUS-1", "HAUS-2"]);
     // Name/Telefon kommen aus dem Profil – keine Eingabe nötig
     const ok = await lena.call("POST", "/api/shift/start", { site_id: site("HAUS-1"), shift_type: "day" });
     expect(ok.status).toBe(200);
     expect(ok.data.shift.worker_name).toBe("Lena Krause");
     expect(ok.data.shift.worker_phone).toBe("+4915199887766");
+  });
+
+  test("bereits registriert ohne Objekt: wählt selbst, aber überschreibt nie die Leitstelle", async () => {
+    const { client, site, db } = await setup();
+    db.query("DELETE FROM employee_object_assignments WHERE user_id = (SELECT id FROM users WHERE username = 'anna')").run();
+    const anna = client("anna"); await anna.login();
+    expect((await anna.call("GET", "/api/sites")).data.sites.length).toBe(0);
+    expect((await anna.call("GET", "/api/sites/choices")).data.sites.length).toBeGreaterThan(0);
+    expect((await anna.call("POST", "/api/me/sites", { site_ids: [] })).status).toBe(400);
+    expect((await anna.call("POST", "/api/me/sites", { site_ids: [site("HAUS-3")] })).status).toBe(200);
+    expect((await anna.call("GET", "/api/sites")).data.sites.map((s: any) => s.code)).toEqual(["HAUS-3"]);
+    expect((await anna.call("POST", "/api/me/sites", { site_ids: [site("HAUS-4")] })).status).toBe(409);
+    const admin = client("admin"); await admin.login();
+    expect((await admin.call("POST", "/api/me/sites", { site_ids: [site("HAUS-4")] })).status).toBe(403);
   });
 
   test("nur zugewiesene, aktive Objekte; deaktiviertes Objekt sperrt", async () => {

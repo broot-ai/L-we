@@ -7,6 +7,7 @@ import { getPushState, enablePush, localNotify, type PushState } from "../push";
 import { usePref, rememberSite, applyTheme, useInstall, isIOS, isStandalone } from "../prefs";
 import { siteLabel, groupSites, gridCols, isGeneralSite } from "../../../server/lib/sites";
 import { BRAND } from "../brand";
+import { SitePicker, type PickSite } from "../SitePicker";
 import { t, tr, useLang } from "../i18n";
 import { Icon } from "../icons";
 import type { Nav, Cfg } from "../main";
@@ -108,6 +109,33 @@ function GuardMenu({ nav, onLogout, hasShift }: { nav: Nav; onLogout: () => void
 const nameOk = (s: string) => /^\S{2,}( \S+)* \S{2,}$/.test(s.trim().replace(/\s+/g, " "));
 const phoneOk = (s: string) => /^\+?[\d ()/-]+$/.test(s.trim()) && s.replace(/\D/g, "").length >= 6 && s.replace(/\D/g, "").length <= 20;
 
+/** No object assigned yet: the worker picks his own (once; later changes only via the Leitstelle). */
+function ChooseOwnSites({ onDone }: { onDone: (sites: any[]) => void }) {
+  useLang();
+  const [choices, setChoices] = useState<PickSite[] | null>(null);
+  const [ids, setIds] = useState<number[]>([]);
+  const [busy, setBusy] = useState(false); const [err, setErr] = useState<string | null>(null);
+  const load = () => { setErr(null); api("GET", "/api/sites/choices").then((r) => setChoices(r.sites)).catch((e) => setErr((e as Error).message)); };
+  useEffect(load, []);
+  const save = async () => {
+    if (!ids.length || busy) return;
+    setBusy(true); setErr(null);
+    try { onDone((await api("POST", "/api/me/sites", { site_ids: ids })).sites); }
+    catch (e) { setErr(e instanceof OfflineErr ? t("Offline – bitte später erneut versuchen.") : (e as Error).message); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div className="own-sites">
+      <p className="own-sites-t"><Icon n="mapPin" s={16} />{t("Wählen Sie die Objekte, an denen Sie arbeiten.")}</p>
+      <SitePicker sites={choices ?? []} loading={!choices && !err} value={ids} onChange={setIds} />
+      <ErrorText error={err} />
+      <button type="button" className="btn btn-primary btn-lg btn-block" disabled={!ids.length || busy} onClick={save}>
+        {busy ? <span className="spin" /> : <Icon n="check" s={17} />}{t("Objekte übernehmen")}
+      </button>
+    </div>
+  );
+}
+
 function StartShift({ onStarted, nav, cfg, onLogout, lastContact, me }: { onStarted: (s: any) => void; nav: Nav; cfg: Cfg; onLogout: () => void; lastContact?: { name: string; phone: string } | null; me?: any }) {
   useLang();
   // Profil mit Vor-/Nachname und Telefon → keine erneute Eingabe nötig (Server nimmt die Profildaten)
@@ -177,7 +205,8 @@ function StartShift({ onStarted, nav, cfg, onLogout, lastContact, me }: { onStar
               ))}</div>
             </div>
           ))}
-          {sitesLoaded && !filtered.length && <Empty icon="building" title={sites.length ? t("Kein Objekt gefunden.") : t("Ihnen ist noch kein Objekt zugewiesen.")} text={sites.length ? undefined : t("Bitte an die Leitstelle wenden.")} />}
+          {sitesLoaded && !filtered.length && sites.length > 0 && <Empty icon="building" title={t("Kein Objekt gefunden.")} />}
+          {sitesLoaded && !sites.length && <ChooseOwnSites onDone={(list) => { setSites(list); if (list.length === 1) setSiteId(list[0].id); }} />}
         </section>
         {!fromProfile && <section className="card">
           <h2 className="step"><span className="step-no">2</span>{t("Ihre Angaben")}</h2>
@@ -203,12 +232,13 @@ function StartShift({ onStarted, nav, cfg, onLogout, lastContact, me }: { onStar
         </section>
         <ErrorText error={err} />
       </main>
-      <footer className="bottom-bar">
+      {/* no objects yet: the own-choice block has its own save button – no start button until objects exist */}
+      {!(sitesLoaded && !sites.length) && <footer className="bottom-bar">
         <button className="btn btn-primary btn-xl btn-block" disabled={busy} onClick={start}>
           {busy ? <span className="spin" /> : <Icon n="shieldCheck" s={20} />}
           {busy ? t("Wird gesendet…") : missing && touched ? missing : sel ? t("Dienst anmelden · {obj}", { obj: siteName(sel) }) : t("Dienst anmelden")}
         </button>
-      </footer>
+      </footer>}
     </div>
   );
 }
@@ -262,7 +292,7 @@ function ActiveShift({ shift, setShift, reload, nav, cfg, onLogout, stale, lastS
   const warned = useRef<number | null>(null), alerted = useRef<number | null>(null), lastBuzz = useRef(0);
   useEffect(() => {
     if (!isTimeSynced()) return;
-    if (soon && warned.current !== due) { warned.current = due; navigator.vibrate?.(150); }
+    if (soon && warned.current !== due) { warned.current = due; navigator.vibrate?.(150); if (sound === "1") beep("soft"); }
     if (overdue && alerted.current !== due) {
       alerted.current = due; lastBuzz.current = Date.now();
       navigator.vibrate?.([500, 200, 500, 200, 500]); if (sound === "1") beep();
