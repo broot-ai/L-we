@@ -3,9 +3,9 @@
  * - Offline-Seite, wenn der Server nicht erreichbar ist
  * - Push ohne Inhalt: Text wird mit Sitzung von /api/push/pending geholt
  */
-const VERSION = "my06xa33";
+const VERSION = "my077nji";
 const CACHE = "prosafe-shell-" + VERSION;
-const SHELL = ["/offline.html", "/manifest.webmanifest", "/icons/icon-192.png", "/assets/main-ynnv37bx.js", "/assets/main-a0rbjc4m.css"];
+const SHELL = ["/offline.html", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/badge-96.png", "/favicon.ico", "/assets/main-s6f1x2xm.js", "/assets/main-fazbe30s.css"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -83,12 +83,12 @@ async function checkinFromNotification() {
     res = await fetch("/api/shift/checkin", { method: "POST", credentials: "include", headers: { "x-prosafe": "1", "content-type": "application/json" }, body: JSON.stringify({ request_id: id }) });
     data = await res.json().catch(() => ({}));
   } catch (_) {
-    return self.registration.showNotification(x.failT, { body: x.failB, tag: "prosafe-due", renotify: true, silent: false, requireInteraction: true, icon: "/icons/icon-192.png", actions: [{ action: "checkin", title: x.retry }], data: { kind: "reminder" } });
+    return self.registration.showNotification(x.failT, { body: x.failB, tag: "prosafe-due", renotify: true, silent: false, requireInteraction: true, icon: "/icons/icon-192.png", badge: "/icons/badge-96.png", actions: [{ action: "checkin", title: x.retry }], data: { kind: "reminder" } });
   }
   if (res.ok) {
     if (self.navigator.clearAppBadge) self.navigator.clearAppBadge().catch(() => {});
     const late = data.checkin && data.checkin.overdue_ms > 60000 ? x.late(Math.floor(data.checkin.overdue_ms / 60000)) : "";
-    await self.registration.showNotification(x.conf + " " + fmt(data.checkin.checked_at), { body: `${x.next(fmt(data.shift.next_due_at))}${late}.`, tag: "prosafe-due", silent: true, icon: "/icons/icon-192.png", data: { kind: "ok" } });
+    await self.registration.showNotification(x.conf + " " + fmt(data.checkin.checked_at), { body: `${x.next(fmt(data.shift.next_due_at))}${late}.`, tag: "prosafe-due", silent: true, icon: "/icons/icon-192.png", badge: "/icons/badge-96.png", data: { kind: "ok" } });
     const cs = await self.clients.matchAll({ type: "window" });
     cs.forEach((c) => c.postMessage({ type: "checked-in" }));
     return;
@@ -100,9 +100,16 @@ async function checkinFromNotification() {
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
   if (e.action === "checkin") { e.waitUntil(checkinFromNotification()); return; }
-  e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((cs) => {
-    for (const c of cs) if ("focus" in c) return c.focus();
-    return self.clients.openWindow("/");
+  // escalation (Leitstelle) → Live-Monitoring; reminders → shift screen. Reuse an open window if there is one.
+  const kind = (e.notification.data && e.notification.data.kind) || "";
+  const target = kind === "escalation" ? "/#/ls/live" : kind === "notice" ? null : "/#/";
+  e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(async (cs) => {
+    const c = cs.find((w) => "focus" in w);
+    if (c) {
+      if (target && !c.url.endsWith(target)) { try { await c.navigate(new URL(target, self.location.origin).href); } catch { /* not controlled yet */ } }
+      return c.focus();
+    }
+    return self.clients.openWindow(target || "/");
   }));
 });
 

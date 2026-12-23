@@ -18,7 +18,8 @@
     "deploy": "npx wrangler deploy",
     "test:do": "USE_DO=1 bun test tests/api.test.ts",
     "test:stability": "bun run build && node tests/e2e/stability.mjs",
-    "test:audit": "bun run build && node tests/e2e/audit.mjs"
+    "test:audit": "bun run build && node tests/e2e/audit.mjs",
+    "test:pwa": "bun run build && node tests/e2e/pwa.mjs"
   },
   "dependencies": {
     "react": "^19.2.0",

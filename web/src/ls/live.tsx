@@ -1,4 +1,5 @@
 // Dashboard und Live-Monitoring.
+import { PushNudge } from "./devicePush";
 import { useMemo, useState } from "react";
 import { api } from "../api";
 import { t, tr, useLang } from "../i18n";
@@ -78,6 +79,7 @@ export function Dashboard({ ctx }: { ctx: Ctx }) {
   return (
     <Page title="Dashboard" icon="dashboard" sub={<>{t(greet)}, {ctx.me.first_name ?? ctx.me.username} · <span className="mono">{fDTs(now)}</span></>}
       actions={<span className={`status-pill ${allOk ? "ok" : c.critical ? "crit" : "warn"}`}><i />{allOk ? t("Alle Posten in Ordnung") : c.critical ? t("{n} kritisch", { n: c.critical }) : t("{n} überfällig", { n: c.overdue })}</span>}>
+      <PushNudge onOpen={() => ctx.nav("/ls/profile")} />
       {!tickOk && <div className="alert alert-warning"><Icon n="timer" s={16} /><span>{t("Hintergrundprüfung meldet sich nicht. Verstöße werden trotzdem beim Öffnen der Seiten erkannt.")}</span></div>}
       <div className="kpis">
         <Kpi icon="users" label="Mitarbeiter gesamt" value={c.total_employees} onClick={ctx.perms.has("employees.view") ? () => ctx.nav("/ls/employees") : undefined} sub={c.pending_approval ? t("{n} warten auf Freigabe", { n: c.pending_approval }) : undefined} />

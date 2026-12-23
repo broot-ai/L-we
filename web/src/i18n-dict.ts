@@ -798,7 +798,12 @@ export const DICT: Record<string, [string, string]> = {"+{m} min":["+{m} мин"
 "Unbekanntes oder inaktives Objekt.":["Неизвестный или неактивный объект.","Unknown or inactive object."],
 "Ihre Objekte wurden bereits festgelegt. Änderungen nur über die Leitstelle.":["Ваши объекты уже назначены. Изменить их может только диспетчерская.","Your objects are already set. Changes only via the control room."],
 "Selbstregistrierung ist deaktiviert.":["Самостоятельная регистрация отключена.","Self-registration is disabled."],
-"Objekte gewählt":["Выбраны объекты","Objects chosen"]};
+"Objekte gewählt":["Выбраны объекты","Objects chosen"],
+"Benachrichtigungen auf diesem Gerät":["Уведомления на этом устройстве","Notifications on this device"],
+"Meldet sich, wenn ein Mitarbeiter seine Kontrollmeldung versäumt – auch bei geschlossener App.":["Сообщит, если сотрудник пропустил отметку, даже когда приложение закрыто.","Alerts you when a guard misses a check-in – even when the app is closed."],
+"iPhone/iPad: zuerst über „Teilen → Zum Home-Bildschirm“ installieren, dann hier Push einschalten.":["iPhone/iPad: сначала установите через «Поделиться → На экран «Домой»», затем включите здесь push.","iPhone/iPad: first install via \"Share → Add to Home Screen\", then turn on push here."],
+"Benachrichtigungen sind im Browser blockiert. In den Website-Einstellungen für diese Seite wieder erlauben.":["Уведомления заблокированы в браузере. Разрешите их снова в настройках сайта.","Notifications are blocked in the browser. Allow them again in the site settings."],
+"Dieses Gerät bekommt keine Alarme bei versäumten Kontrollmeldungen.":["Это устройство не получает тревоги о пропущенных отметках.","This device gets no alarms for missed check-ins."]};
 export const PATTERNS: [RegExp, [string, string]][] = [
   [/^(Haus|Eingang|Ausgang|Streife) (\d+)$/, ["$1 $2", "$1 $2"]],
   [/^(Haus|Eingang|Ausgang|Streife) allgemein$/, ["$1 (общий)", "$1 (general)"]],

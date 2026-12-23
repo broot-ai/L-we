@@ -1,4 +1,5 @@
 // Analytics, Admin-Journal, Sitzungen, Einstellungen, Benachrichtigungen, Profil & 2FA.
+import { DevicePush } from "./devicePush";
 import { useEffect, useState } from "react";
 import { api, serverNow } from "../api";
 import { getLang, setLang, LANGS, t, tr, useLang, locale } from "../i18n";
@@ -246,6 +247,7 @@ export function Profile({ ctx, onPw, forced }: { ctx: Ctx; onPw: () => void; for
     <Page title="Profil & Sicherheit" icon="user">
       {forced && <div className="alert alert-warning"><Icon n="fingerprint" s={16} /><span>{t("Für Super Admins ist die Zwei-Faktor-Anmeldung vorgeschrieben. Bitte jetzt einrichten.")}</span></div>}
       <div className="profile-hero"><Avatar name={name} size="lg" tone="gold" /><div><h2>{name}</h2><span className="mono">{ctx.me.username}</span></div><span className="badge badge-gold"><Icon n="shield" s={12} />{t(ctx.me.role_label ?? "")}</span></div>
+      <DevicePush />
       <div className="g2">
         <Panel title="Zwei-Faktor-Anmeldung" icon="fingerprint">
           {ctx.me.shared ? <div className="alert alert-info"><Icon n="info" s={16} /><span>{t("Gemeinsames Leitstellen-Konto: Zugangsdaten sind fest, 2FA ist hier nicht möglich.")}</span></div> : en ? <>
