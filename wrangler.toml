@@ -1,0 +1,37 @@
+# Cloudflare-Konfiguration für Löwe Service (Worker "lion-security").
+# Deploy: Push auf main → Cloudflare Workers Builds führt "npx wrangler deploy" aus.
+name = "lion-security"
+main = "server/worker.ts"
+compatibility_date = "2026-10-01"
+workers_dev = true
+keep_vars = true
+
+# App-Dateien (HTML/JS/CSS/Icons) aus dist/; nur /api/* läuft durch den Worker.
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*"]
+
+# Server mit eigener SQLite-Datenbank (Durable Object).
+[[durable_objects.bindings]]
+name = "LION"
+class_name = "LionDB"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["LionDB"]
+
+# Jede Minute: Erinnerungen an Mitarbeiter, Eskalation an die Leitstelle, stündlich Aufbewahrung.
+[triggers]
+crons = ["* * * * *"]
+
+[vars]
+# Erstes Leitstellen-Konto – wird NUR angelegt, solange es noch keinen Admin gibt.
+# Hier steht nur der Hash (PBKDF2), nicht das Passwort. Beim ersten Login muss das Passwort geändert werden.
+BOOTSTRAP_ADMIN_USER = "leitstelle"
+BOOTSTRAP_ADMIN_HASH = "pbkdf2$60000$uArC76tL3J7q5uAA3/Y3ZA==$9SSPlGfbR9d1Bv/P1QiUmkGgmFmeXEH0Ucl4FzFs66A="
+VAPID_SUBJECT = "mailto:info@loewe-service.de"
+
+[observability]
+enabled = true
